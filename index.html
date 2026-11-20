@@ -1,0 +1,1197 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>木版水印辅助印台 · 概念演示 · 尺寸与机构为初步方案，最终结构以实验数据确定</title>
+<style>
+  :root{--bg:#e9ecef;--ink:#26323d;--accent:#2f6fb3;--panel:rgba(255,255,255,.92);--line:#c9d1d9}
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%;overflow:hidden;background:var(--bg);color:var(--ink);
+    font-family:"PingFang SC","Microsoft YaHei","Noto Sans CJK SC","WenQuanYi Zen Hei",sans-serif}
+  #stage{position:fixed;inset:0}
+  #stage canvas{display:block;width:100%;height:100%}
+  #ov{position:fixed;inset:0;width:100%;height:100%;pointer-events:none}
+  #panel{position:fixed;left:12px;top:12px;width:262px;max-height:calc(100% - 24px);overflow:auto;
+    background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:10px 12px;
+    box-shadow:0 4px 18px rgba(30,40,60,.14);font-size:13px;line-height:1.35}
+  #panel h1{font-size:14px;margin:0 0 6px;color:var(--accent)}
+  #panel fieldset{border:0;border-top:1px solid var(--line);margin:8px 0 0;padding:6px 0 0}
+  #panel legend{font-size:12px;color:#6b7a89;padding:0 4px 0 0}
+  .row{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin:4px 0}
+  button{font:inherit;border:1px solid var(--line);background:#fff;border-radius:6px;padding:4px 9px;cursor:pointer;color:var(--ink)}
+  button:hover{border-color:var(--accent)}
+  button.on{background:var(--accent);color:#fff;border-color:var(--accent)}
+  button.rec{background:#c0392b;color:#fff;border-color:#c0392b}
+  label{display:inline-flex;align-items:center;gap:4px;cursor:pointer;margin-right:8px}
+  label.dis{opacity:.45;cursor:not-allowed}
+  input[type=range]{width:100%;margin:2px 0}
+  #status{font-size:12px;color:#51606f;margin-top:4px}
+  #panel.min .body{display:none}
+  #tog{float:right;padding:0 7px;font-size:12px}
+</style>
+</head>
+<body>
+<div id="stage"></div>
+<canvas id="ov"></canvas>
+<div id="panel">
+  <h1>木版水印辅助印台 <button id="tog" title="折叠/展开">–</button></h1>
+  <div class="body">
+  <div class="row">
+    <button id="bPrev">⏮ 上一步</button><button id="bPlay" class="on">⏸ 暂停</button><button id="bNext">下一步 ⏭</button>
+  </div>
+  <div class="row"><button id="bRestart">⟲ 重新开始</button>
+    <span>速度</span><button class="spd" data-v="0.5">0.5x</button><button class="spd on" data-v="1">1x</button><button class="spd" data-v="2">2x</button></div>
+  <input type="range" id="seek" min="0" max="1000" value="0" title="时间轴">
+  <div id="status"></div>
+  <fieldset><legend>辅助机构</legend>
+    <div class="row"><label><input type="checkbox" id="cT1" checked>启用 T1</label><label><input type="checkbox" id="cT2" checked>启用 T2</label></div>
+    <div class="row">
+      <label><input type="radio" name="g" value="G0">G0 纯手工</label>
+      <label><input type="radio" name="g" value="G1">G1 弹簧</label>
+      <label><input type="radio" name="g" value="G2" checked>G2 重物+滑轮</label>
+    </div>
+  </fieldset>
+  <fieldset><legend>显示</legend>
+    <div class="row"><label><input type="checkbox" id="cExp">爆炸视图</label><label><input type="checkbox" id="cLab" checked>部件标签</label><label><input type="checkbox" id="cAll">显示全部标签</label><label><input type="checkbox" id="cAuto" checked>自动特写镜头</label></div>
+  </fieldset>
+  <fieldset><legend>视角</legend>
+    <div class="row"><button class="view" data-v="iso">总览</button><button class="view" data-v="side">侧视</button><button class="view" data-v="top">俯视（相机视角）</button></div>
+  </fieldset>
+  <fieldset><legend>输出</legend>
+    <div class="row"><button id="bRec">⏺ 录制视频 (webm)</button></div>
+  </fieldset>
+  </div>
+</div>
+<!--
+  依赖库全部在本地 lib/ 目录（three@0.160.0），断网可用：
+  · 通过 http(s) 打开（本地服务器 / 内网）时，importmap 使用相对路径 ./lib/three.module.js、./lib/OrbitControls.js；
+  · 直接双击以 file:// 打开时，Chrome / Edge 会因 CORS 拦截从 file:// 加载 ES 模块，
+    因此改由普通脚本 lib/libs-inline.js（同一份库源码）生成 blob URL 写入 importmap。
+-->
+<script>if (location.protocol === 'file:') document.write('<script src="lib/libs-inline.js"><\/script>');</script>
+<script>
+(function () {
+  var L = window.__WB_LIBS, blob = function (src) { return URL.createObjectURL(new Blob([src], { type: 'text/javascript' })); };
+  var imports = (location.protocol === 'file:' && L)
+    ? { 'three': blob(L.three), 'three/addons/controls/OrbitControls.js': blob(L.orbit) }
+    : { 'three': './lib/three.module.js', 'three/addons/controls/OrbitControls.js': './lib/OrbitControls.js' };
+  document.write('<script type="importmap">' + JSON.stringify({ imports: imports }) + '<\/script>');
+})();
+</script>
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+/* =====================================================================
+ * CONFIG —— 所有尺寸单位 mm（场景 1 单位 = 1 mm）。后续按 CAD 修改只需改这里。
+ * 坐标系：X 向右，Y 向上，Z 指向操作者；底板上表面 y = 20；基准边在 -Z（远离操作者）。
+ * 标注 [估] 的为估计值/示意值。
+ * ===================================================================== */
+const CONFIG = {
+  disclaimer: '概念演示 · 尺寸与机构为初步方案，最终结构以实验数据确定',
+  board:  { w: 450, d: 350, h: 20, color: 0xe2c79b },
+  leg:    { size: 26, h: 240, inset: 34, color: 0xd5dbe1 },            // [估] 仅示意工作台高度
+  ledge:  { w: 240, d: 40, h: 30, z0: -130, color: 0xdad3c6 },        // [估] 基准边垫高台，使纸面与版面同高
+  clamp:  { w: 240, d: 22, h: 8, z0: -117, hingeZ: -95, grip: 10,      // 刚性夹纸压条；hingeZ 为纸的折弯线
+            pinX: 85, screwX: 35, pinR: 3.2, pinH: 7, color: 0xc7d0d9 },    // pinH：定位销高出压条的部分 [估]
+  paper:  { w: 200, l: 200, segX: 60, segY: 60, thick: 0.4 },          // 宣纸 200×200，细分 60×60
+  tray:   { w: 170, d: 190, h: 30, z0: -90, floor: 10, pocket: 134, color: 0xcfd9df }, // [估] 带 X/Y/θ 微调的底座
+  block:  { size: 130, h: 20, pattern: 120, markOff: 62.5, markArm: 2.6, color: 0xdcb98a },
+  knob:   { r: 9, len: 12, y: 40, xs: [-55, 0, 55], color: 0xf0b565 },
+  t1:     { pulleyZ: 172, pulleyY: 41, pulleyR: 12, padW: 34, padD: 12,  // [估] T1：软垫夹 + 滑轮 + 重物 / 弹簧
+            weightR: 13, weightH: 38, springPostZ: 168, color: 0x9fc5e8 },
+  t2:     { feltZ0: 75, feltD: 14, len: 170, rodX: 60, rodZ: 135, rodH: 215, parkY: 165, color: 0xb9d7b0 }, // [估] 毛毡压条
+  gantry: { legX: 205, legZ: -130, beamY: 395, armZ0: -265, armZ1: 30, color: 0xd0d6dd },   // 悬臂向后延伸，相机可沿悬臂移动
+  dry:    { rise: 12, R: 8, w: 224, z0: -118, z1: -278, t: 6, color: 0xe3e8ec },   // [估] 晾纸 / 拍摄区平台：纸翻过基准边后印面朝上平放
+  camera: { w: 60, h: 40, d: 60, lensR: 14, lensH: 26, color: 0x8fa3b5 },
+  brush:  { w: 56, color: 0xd9b88f },
+  baren:  { r: 46, h: 13, color: 0xb98a5a },
+  stageOffset: { x: 1.2, z: -0.8, th: 0.35 },   // [示意] 第 2 版初始对版误差 mm / mm / 度
+};
+const C = CONFIG;
+const PAPER_Y = C.ledge.h + C.board.h + C.paper.thick;      // 纸面高度（版面/垫高台上表面 = 50）
+const TOP_Y = C.board.h + C.ledge.h;                         // 50
+const FLAP = C.paper.l - C.clamp.grip;                       // 自由翻转段长度 190
+const HZ = C.clamp.hingeZ;
+const BLK_HOME = new THREE.Vector3(0, C.board.h + C.tray.floor, 0);     // 版在底座凹槽中
+const BLK_STORE = new THREE.Vector3(-155, C.board.h, 0);                 // 备用版位置
+
+const rad = d => d * Math.PI / 180;
+const clamp01 = x => Math.max(0, Math.min(1, x));
+const lerp = (a, b, t) => a + (b - a) * t;
+const sstep = x => { x = clamp01(x); return x * x * (3 - 2 * x); };
+const seg = (u, a, b) => clamp01((u - a) / (b - a));               // 子区间进度
+const segS = (u, a, b) => sstep(seg(u, a, b));
+const V3 = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
+
+/* ---------- 渲染器 / 场景 ---------- */
+const stage = document.getElementById('stage');
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+stage.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0xe9ecef);
+const camera = new THREE.PerspectiveCamera(35, 1, 10, 6000);
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true; controls.dampingFactor = 0.08;
+controls.maxPolarAngle = Math.PI * 0.499 + 0.07;
+
+scene.add(new THREE.HemisphereLight(0xffffff, 0xcfd6dd, 1.05));
+const sun = new THREE.DirectionalLight(0xffffff, 1.25);
+sun.position.set(-380, 800, 520);
+sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048);
+Object.assign(sun.shadow.camera, { left: -520, right: 520, top: 520, bottom: -520, near: 100, far: 2000 });
+sun.shadow.bias = -0.0006; sun.shadow.radius = 4;
+scene.add(sun);
+const fill = new THREE.DirectionalLight(0xdfe8ff, 0.35); fill.position.set(500, 300, -300); scene.add(fill);
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(3000, 3000), new THREE.ShadowMaterial({ opacity: 0.16 }));
+ground.rotation.x = -Math.PI / 2; ground.position.y = -C.leg.h; ground.receiveShadow = true; scene.add(ground);
+
+/* ---------- 视角预设 ---------- */
+const VIEWS = {
+  iso:  { pos: V3(500, 500, 800),  tgt: V3(0, 95, -10) },
+  side: { pos: V3(1180, 160, 70), tgt: V3(0, 70, 40) },
+  top:  { pos: V3(0, 322, 1.5),   tgt: V3(0, 50, 0), fov: 60 },   // 位于龙门相机镜头高度，视场约等于相机视场
+  expl: { pos: V3(760, 700, 1250), tgt: V3(0, 130, -10) },
+  close:{ pos: V3(-60, 520, 290), tgt: V3(-10, 150, -90) },     // 从前上方俯看印面，T2 导向立柱位于画面之外
+  meas: { pos: V3(760, 600, 420), tgt: V3(0, 160, -130) },
+};
+let camTween = null;
+function goView(name, dur = 0.9) {
+  const v = VIEWS[name]; if (!v) return;
+  camTween = { t: 0, dur, f0: camera.fov, f1: v.fov || 35, p0: camera.position.clone(), t0: controls.target.clone(), p1: v.pos.clone(), t1: v.tgt.clone() };
+}
+function stepCamTween(dt) {
+  if (!camTween) return;
+  camTween.t += dt; const k = sstep(camTween.t / camTween.dur);
+  camera.position.lerpVectors(camTween.p0, camTween.p1, k);
+  controls.target.lerpVectors(camTween.t0, camTween.t1, k);
+  camera.fov = lerp(camTween.f0, camTween.f1, k); camera.updateProjectionMatrix();
+  if (camTween.t >= camTween.dur) camTween = null;
+}
+renderer.domElement.addEventListener('pointerdown', () => { camTween = null; });
+camera.position.copy(VIEWS.iso.pos); controls.target.copy(VIEWS.iso.tgt);
+
+/* ---------- 部件注册表（高亮 / 爆炸 / 标签） ---------- */
+const PARTS = {};
+const HL_COLOR = new THREE.Color(0xffa63d);
+function part(key, name, dy = 0) {
+  const wrap = new THREE.Group(), inner = new THREE.Group();
+  wrap.add(inner); scene.add(wrap);
+  return (PARTS[key] = { key, name, wrap, inner, dy, mats: [], hl: 0 });
+}
+function mat(p, color, o = {}) {
+  const m = new THREE.MeshStandardMaterial(Object.assign({ color, roughness: 0.75, metalness: 0.05 }, o));
+  m.userData.base = m.emissive.clone(); p.mats.push(m); return m;
+}
+function addMesh(p, geo, m, x, y, z, parent, solid = false) {
+  const me = new THREE.Mesh(geo, m); me.position.set(x, y, z);
+  me.castShadow = true; me.receiveShadow = true; me.userData.solid = solid; me.userData.part = p.key;
+  (parent || p.inner).add(me); return me;
+}
+const bx = (p, m, w, h, d, x, y, z, parent, solid = true) => addMesh(p, new THREE.BoxGeometry(w, h, d), m, x, y, z, parent, solid);
+const cy = (p, m, r, h, x, y, z, parent, axis = 'y', solid = true, seg = 28) => {
+  const me = addMesh(p, new THREE.CylinderGeometry(r, r, h, seg), m, x, y, z, parent, solid);
+  if (axis === 'x') me.rotation.z = Math.PI / 2; if (axis === 'z') me.rotation.x = Math.PI / 2; return me;
+};
+/* 两点之间的细圆柱（线、弹簧骨架、箭头杆） */
+const _up = V3(0, 1, 0);
+function between(mesh, a, b, r) {
+  const d = b.clone().sub(a), L = d.length();
+  mesh.position.copy(a).add(b).multiplyScalar(0.5);
+  mesh.scale.set(r, Math.max(L, 1e-3), r);
+  mesh.quaternion.setFromUnitVectors(_up, L > 1e-6 ? d.multiplyScalar(1 / L) : _up);
+}
+/* 折线池：用于细线 */
+function makePolyline(parent, m, n = 24) {
+  const g = new THREE.CylinderGeometry(1, 1, 1, 6), arr = [];
+  for (let i = 0; i < n; i++) { const me = new THREE.Mesh(g, m); me.visible = false; me.castShadow = false; parent.add(me); arr.push(me); }
+  return { set(pts, r = 0.9) { arr.forEach((me, i) => { const ok = i < pts.length - 1; me.visible = ok; if (ok) between(me, pts[i], pts[i + 1], r); }); },
+           hide() { arr.forEach(m => m.visible = false); } };
+}
+
+/* =====================================================================
+ * 静态部件
+ * ===================================================================== */
+const wy = k => PARTS[k].wrap.position.y;          // 当前爆炸偏移
+const HINGE_Y_TOP = TOP_Y + C.clamp.h;
+
+/* 底板 + 工作台腿（腿仅示意高度） */
+{
+  const p = part('board', '底板 450×350×20', 0);
+  bx(p, mat(p, C.board.color), C.board.w, C.board.h, C.board.d, 0, C.board.h / 2, 0);
+  const l = part('legs', '工作台腿（示意）', -70);
+  const m = mat(l, C.leg.color);
+  for (const sx of [-1, 1]) for (const sz of [-1, 1])
+    bx(l, m, C.leg.size, C.leg.h, C.leg.size, sx * (C.board.w / 2 - C.leg.inset), -C.leg.h / 2, sz * (C.board.d / 2 - C.leg.inset));
+}
+
+/* 固定基准边：垫高台 + 刚性夹纸压条 + 2 定位销 + 2 手拧螺钉 */
+{
+  const p = part('ref', '基准边夹纸压条', 34);
+  const mL = mat(p, C.ledge.color), mB = mat(p, C.clamp.color, { metalness: 0.25, roughness: 0.5 });
+  bx(p, mL, C.ledge.w, C.ledge.h, C.ledge.d, 0, C.board.h + C.ledge.h / 2, C.ledge.z0 + C.ledge.d / 2);
+  const bz = C.clamp.z0 + C.clamp.d / 2;
+  bx(p, mB, C.clamp.w, C.clamp.h, C.clamp.d, 0, TOP_Y + C.clamp.h / 2, bz);
+  const mP = mat(p, 0xe0c878, { metalness: 0.4, roughness: 0.4 }), mS = mat(p, 0xaab6c2, { metalness: 0.35, roughness: 0.45 });
+  const pz = bz + 1;
+  for (const s of [-1, 1]) {
+    cy(p, mP, C.clamp.pinR, C.clamp.pinH + C.clamp.h, s * C.clamp.pinX, TOP_Y + (C.clamp.pinH + C.clamp.h) / 2 - 3, pz);   // 定位销
+    cy(p, mS, 7, 5, s * C.clamp.screwX, TOP_Y + C.clamp.h + 2.5, pz, null, 'y', true, 6 * 4);                            // 螺钉滚花头
+    bx(p, mS, 22, 3, 5, s * C.clamp.screwX, TOP_Y + C.clamp.h + 6.5, pz);                                                // 拧手翼片
+  }
+}
+
+/* 底座（X/Y/θ 微调）：凹槽托住木版，上表面与版面同高 */
+const stageKnobs = [];
+{
+  const p = part('stage', '带 X/Y/θ 微调的底座', 40);
+  const m = mat(p, C.tray.color), t = C.tray, y0 = C.board.h;
+  const x1 = t.w / 2, pk = t.pocket / 2, z1 = t.z0 + t.d, zc = t.z0 + t.d / 2;
+  bx(p, m, t.w, t.floor, t.d, 0, y0 + t.floor / 2, zc);
+  const wallH = t.h - t.floor, wy0 = y0 + t.floor + wallH / 2;
+  bx(p, m, x1 - pk, wallH, t.d, -(x1 + pk) / 2, wy0, zc);
+  bx(p, m, x1 - pk, wallH, t.d, (x1 + pk) / 2, wy0, zc);
+  bx(p, m, t.pocket, wallH, -pk - t.z0, 0, wy0, (t.z0 - pk) / 2);
+  bx(p, m, t.pocket, wallH, z1 - pk, 0, wy0, (z1 + pk) / 2);
+  const mk = mat(p, C.knob.color, { roughness: 0.55 });
+  C.knob.xs.forEach((x, i) => {                                   // 前沿三个旋钮：X / Y / θ
+    const g = new THREE.Group(); g.position.set(x, C.knob.y, z1 + C.knob.len / 2); p.inner.add(g);
+    const k = cy(p, mk, C.knob.r, C.knob.len, 0, 0, 0, g, 'z', false, 20);
+    bx(p, mk, C.knob.r * 2.4, 3, 4, 0, 0, C.knob.len / 2 + 1.5, g, false);   // 旋钮上的指示条
+    stageKnobs.push(g);
+  });
+}
+
+/* 木版 ×2：130×130×20，版面画布纹理（木色 + 图案 + 墨色） */
+const blocks = [];
+function motif(ctx, which, color, alpha, markW = 0.6) {
+  // 以 mm 为单位绘制（调用者设置好变换，原点 = 版面中心，x 右、z 向下）
+  ctx.save(); ctx.globalAlpha = alpha; ctx.strokeStyle = color; ctx.fillStyle = color; ctx.lineCap = 'round';
+  const P = C.block.pattern / 2;
+  ctx.save(); ctx.beginPath(); ctx.rect(-P, -P, 2 * P, 2 * P); ctx.clip();
+  if (which === 0) {                       // 第 1 版：青海波 + 外框
+    ctx.lineWidth = 1.3;
+    const R = 13;
+    for (let row = 0; row < 11; row++) for (let col = -1; col < 11; col++) {
+      const cx = -P + col * R * 2 + (row % 2 ? R : 0), cz = -P + row * R * 0.55 + R;
+      for (let k = 1; k <= 3; k++) { ctx.beginPath(); ctx.arc(cx, cz, R * k / 3, Math.PI, 2 * Math.PI); ctx.stroke(); }
+    }
+    ctx.lineWidth = 3; ctx.strokeRect(-P + 1.5, -P + 1.5, 2 * P - 3, 2 * P - 3);
+  } else {                                 // 第 2 版：红日 + 细框 + 小圆点
+    ctx.beginPath(); ctx.arc(22, -20, 19, 0, 2 * Math.PI); ctx.fill();
+    ctx.lineWidth = 1.6; ctx.strokeRect(-P + 7, -P + 7, 2 * P - 14, 2 * P - 14);
+    for (let i = 0; i < 5; i++) { ctx.beginPath(); ctx.arc(-40 + i * 9, 40, 2.6, 0, 2 * Math.PI); ctx.fill(); }
+  }
+  ctx.restore();
+  ctx.lineWidth = markW; const o = C.block.markOff, a = C.block.markArm;     // 四角十字套准标记（图案区外）
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+    ctx.beginPath(); ctx.moveTo(sx * o - a, sz * o); ctx.lineTo(sx * o + a, sz * o);
+    ctx.moveTo(sx * o, sz * o - a); ctx.lineTo(sx * o, sz * o + a); ctx.stroke();
+  }
+  ctx.restore();
+}
+const INK = ['#2a5fa8', '#d24a3a'];
+for (let b = 0; b < 2; b++) {
+  const p = part('block' + (b + 1), `第 ${b + 1} 版（130×130×20）`, 90 + b * 8);
+  const cv = document.createElement('canvas'); cv.width = cv.height = 512;
+  const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8;
+  const mTop = mat(p, 0xffffff, { map: tex, roughness: 0.85 });
+  const mWood = mat(p, C.block.color, { roughness: 0.8 });
+  const S = C.block.size, H = C.block.h;
+  const box = addMesh(p, new THREE.BoxGeometry(S, H, S), mWood, 0, H / 2, 0, null, true);
+  const top = addMesh(p, new THREE.PlaneGeometry(S, S), mTop, 0, H + 0.06, 0, null, false);
+  top.rotation.x = -Math.PI / 2; top.castShadow = false;
+  const o = { p, cv, ctx: cv.getContext('2d'), tex, key: '', top, box };
+  blocks.push(o);
+}
+function drawBlock(b, front, amount) {      // front: 刷子扫过的比例 0..1；amount: 墨量 0..1（印后残墨）
+  const o = blocks[b], key = front.toFixed(3) + '|' + amount.toFixed(3); if (o.key === key) return; o.key = key;
+  const W = 512, ctx = o.ctx, k = W / C.block.size;
+  ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, W, W);
+  ctx.fillStyle = '#dcb98a'; ctx.fillRect(0, 0, W, W);
+  ctx.strokeStyle = 'rgba(150,110,60,.13)'; ctx.lineWidth = 1;                // 木纹
+  for (let i = 0; i < 46; i++) { const y = (i * 37 % 512) + 4; ctx.beginPath(); ctx.moveTo(0, y); ctx.bezierCurveTo(150, y + 9, 330, y - 9, W, y + 3); ctx.stroke(); }
+  ctx.setTransform(k, 0, 0, k, W / 2, W / 2);
+  motif(ctx, b, '#b08a58', 0.55, 0.5);                                         // 未上色的浅刻线
+  if (front > 0 && amount > 0) {
+    const m = document.createElement('canvas'); m.width = m.height = W; const mc = m.getContext('2d');
+    mc.setTransform(k, 0, 0, k, W / 2, W / 2); motif(mc, b, INK[b], 1, 0.9);
+    mc.setTransform(1, 0, 0, 1, 0, 0); mc.globalCompositeOperation = 'destination-in';
+    const f = -C.block.size / 2 + front * (C.block.size + 40), g = mc.createLinearGradient(0, (f - 36 + 65) * k, 0, (f + 65) * k);   // 渐变：刷过处墨色由浅入深
+    g.addColorStop(0, 'rgba(0,0,0,1)'); g.addColorStop(1, 'rgba(0,0,0,0)');
+    mc.fillStyle = g; mc.fillRect(0, 0, W, (f + 65) * k); mc.globalCompositeOperation = 'source-over';
+    ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = 0.25 + 0.7 * amount; ctx.drawImage(m, 0, 0); ctx.restore();
+  }
+  o.tex.needsUpdate = true;
+}
+drawBlock(0, 0, 0); drawBlock(1, 0, 0);
+
+/* 龙门支架 + 相机（简化为盒 + 镜头圆柱） */
+{
+  const p = part('gantry', '视觉测量龙门支架', 40), m = mat(p, C.gantry.color, { metalness: 0.2, roughness: 0.5 });
+  const g = C.gantry, top = g.beamY, y0 = C.board.h;
+  for (const s of [-1, 1]) bx(p, m, 20, top - y0, 20, s * g.legX, (top + y0) / 2, g.legZ);
+  bx(p, m, 2 * g.legX + 20, 22, 26, 0, top, g.legZ);                    // 横梁
+  bx(p, m, 30, 22, g.armZ1 - g.armZ0, 0, top, (g.armZ0 + g.armZ1) / 2);   // 悬臂：相机可在版面上方与晾纸区上方之间移动
+  bx(p, mat(p, 0x9aa7b4, { metalness: 0.5 }), 10, 4, g.armZ1 - g.armZ0 - 10, 0, top - 13, (g.armZ0 + g.armZ1) / 2, null, false);   // 导轨
+  const c = part('camera', '相机（方盒 + 镜头）', 150), mc = mat(c, C.camera.color, { metalness: 0.3, roughness: 0.45 });
+  const cy0 = top - 11 - C.camera.h / 2;
+  bx(c, mc, C.camera.w, C.camera.h, C.camera.d, 0, cy0, 0);
+  cy(c, mat(c, 0x3a4652, { roughness: 0.3 }), C.camera.lensR, C.camera.lensH, 0, cy0 - C.camera.h / 2 - C.camera.lensH / 2, 0);
+  const led = mat(c, 0xffffff, { emissive: 0x000000 }); c.led = led;
+  bx(c, led, 8, 5, 3, 18, cy0 + 6, C.camera.d / 2 + 1, null, false);
+  c.lensY = cy0 - C.camera.h / 2 - C.camera.lensH;
+  // 视场示意（半透明四棱锥），只在拍照时显示
+  const fov = new THREE.Mesh(new THREE.ConeGeometry(1, 1, 4, 1, true), new THREE.MeshBasicMaterial({ color: 0xffe08a, transparent: true, opacity: 0.0, side: THREE.DoubleSide, depthWrite: false }));
+  fov.rotation.y = Math.PI / 4; const fg = new THREE.Group(); fg.add(fov); c.inner.add(fg);
+  const hF = c.lensY - TOP_Y, half = 118; fov.scale.set(half * Math.SQRT2, hF, half * Math.SQRT2); fov.position.y = c.lensY - hF / 2; fov.rotation.x = Math.PI;
+  c.fov = fov;
+}
+
+/* T1 静态部分：滑轮支架 + 滑轮 + 备用弹簧立柱 */
+{
+  const p = part('t1static', 'T1 滑轮 / 立柱', 24), t = C.t1, m = mat(p, t.color, { metalness: 0.2, roughness: 0.5 });
+  const zb = C.board.d / 2 - 3;
+  bx(p, m, 46, t.pulleyY - C.board.h + 4, 8, 0, (t.pulleyY + C.board.h) / 2 - 2, t.pulleyZ - 8);                 // 滑轮支架
+  const pul = cy(p, mat(p, 0xf4f6f8, { metalness: 0.3 }), t.pulleyR, 7, 0, t.pulleyY, t.pulleyZ, null, 'x', false, 40);
+  p.pulley = pul;
+  cy(p, m, 2, 52, 0, t.pulleyY, t.pulleyZ, null, 'x', false, 12);
+  const post = new THREE.Group(); p.inner.add(post); p.post = post;                                              // G1：弹簧立柱
+  bx(p, m, 12, TOP_Y + 8 - C.board.h, 12, 0, (TOP_Y + 8 + C.board.h) / 2, t.springPostZ + 4, post);
+  cy(p, m, 3, 14, 0, TOP_Y + 3, t.springPostZ - 2, post, 'z', false, 10);
+  p.pulleyGrp = [pul];
+}
+
+/* T2 静态部分：前方导向立柱 + 顶帽（压条与弹簧是动态的） */
+{
+  const p = part('t2rods', 'T2 导向立柱', 56), t = C.t2, m = mat(p, t.color, { metalness: 0.2 });
+  for (const s of [-1, 1]) {
+    cy(p, m, 3.2, t.rodH, s * t.rodX, C.board.h + t.rodH / 2, t.rodZ, null, 'y', true, 12);
+    bx(p, m, 14, 5, 14, s * t.rodX, C.board.h + t.rodH + 2, t.rodZ, null, true);
+    bx(p, m, 22, 5, 22, s * t.rodX, C.board.h + 2.5, t.rodZ, null, true);
+  }
+}
+
+/* =====================================================================
+ * 宣纸：细分 PlaneGeometry（60×60 段），按弧长积分“切线角”得到卷曲曲线
+ * ===================================================================== */
+const PP = C.paper, NX = PP.segX, NY = PP.segY;
+const paperGeo = new THREE.PlaneGeometry(PP.w, PP.l, NX, NY);
+const rowS = []; for (let j = 0; j <= NY; j++) rowS.push(-C.clamp.grip + PP.l * j / NY);   // 弧长（自折弯线起，<0 为压条下的夹持段）
+const rowZ = new Float32Array(NY + 1), rowY = new Float32Array(NY + 1), rowT = new Float32Array(NY + 1);
+const paperP = part('paper', '宣纸 200×200', 130);
+const printCv = document.createElement('canvas'); printCv.width = printCv.height = 1024;
+const printTex = new THREE.CanvasTexture(printCv); printTex.colorSpace = THREE.SRGBColorSpace; printTex.anisotropy = 8;
+const paperTop = new THREE.Mesh(paperGeo, mat(paperP, 0xfdfcf7, { emissive: 0x555550, transparent: true, opacity: 0.9, roughness: 0.95, side: THREE.FrontSide }));
+const paperBot = new THREE.Mesh(paperGeo, mat(paperP, 0xffffff, { map: printTex, emissive: 0x555550, transparent: true, opacity: 0.94, roughness: 0.95, side: THREE.BackSide }));
+for (const m of [paperTop, paperBot]) { m.frustumCulled = false; m.castShadow = true; m.receiveShadow = true; paperP.inner.add(m); }
+paperBot.userData.part = 'paper';
+
+const thOpen = u => rad(78 + 52 * u * u);                 // 打开姿态：近基准边近似竖直，自由端向后仰卷
+/* 翻到基准边另一侧（晾纸 / 拍摄区）：先竖直抬起越过压条与螺钉，再以半径 R 弯折，最后水平平放、印面朝上 */
+const DRY = C.dry, DRY_BEND = Math.PI / 2 * DRY.R;
+const thBack = s => s <= DRY.rise ? Math.PI / 2 : s <= DRY.rise + DRY_BEND ? Math.PI / 2 + (s - DRY.rise) / DRY.R : Math.PI;
+const PAPER_BACK_Y = PAPER_Y + DRY.rise + DRY.R;                                // 平放在平台上的纸面高度
+const DRY_Z0 = HZ - DRY.R, DRY_TIP = DRY_Z0 - (FLAP - DRY.rise - DRY_BEND);    // 平放段起点 / 自由端
+const PRINT_BACK_Z = DRY_Z0 - (-HZ - DRY.rise - DRY_BEND);                      // 图案中心（s = 95）在平台上的位置
+/* p: 0=翻开 1=平铺；lag>0 自由端滞后（落纸），lag<0 自由端领先（揭纸）；tilt：被向前轻拉的倾角(rad) */
+function paperShape(p, lag, tilt, b = 0, lagB = -0.3) {   // b: 0 → 1 翻到晾纸区；lagB<0 自由端领先
+  let z = HZ, y = PAPER_Y, tipT = 0;
+  const att = paperGeo.attributes.position, A = 11, bump = 4 * p * (1 - p) + 4 * b * (1 - b);
+  for (let j = 0; j <= NY; j++) {
+    const s = rowS[j];
+    if (s <= 0) { z = HZ + s; y = PAPER_Y; rowT[j] = 0; }
+    else {
+      const sm = (rowS[j] + rowS[j - 1]) / 2, u = clamp01(sm / FLAP);
+      const delay = lag >= 0 ? lag * u : -lag * (1 - u);
+      const q = clamp01((p - delay) / (1 - Math.abs(lag)));
+      let th = thOpen(u) * (1 - sstep(q)) - tilt * (0.3 + 0.7 * u); th = Math.max(0, th);
+      if (b > 0) { const dB = lagB >= 0 ? lagB * u : -lagB * (1 - u), qb = clamp01((b - dB) / (1 - Math.abs(lagB))); th = lerp(th, thBack(sm), sstep(qb)); }
+      z += Math.cos(th) * (rowS[j] - rowS[j - 1]); y += Math.sin(th) * (rowS[j] - rowS[j - 1]); rowT[j] = th;
+    }
+    rowZ[j] = z; rowY[j] = y; tipT = rowT[j];
+    const u = clamp01(s / FLAP);
+    for (let i = 0; i <= NX; i++) {
+      const x = -PP.w / 2 + PP.w * i / NX, k = j * (NX + 1) + i, e = x / (PP.w / 2);
+      att.setXYZ(k, x, y + (s > 0 ? A * bump * u * e * e : 0), z);   // 横向微卷：纸边略翘，更自然
+    }
+  }
+  att.needsUpdate = true; paperGeo.computeVertexNormals();
+  return { tip: V3(0, rowY[NY], rowZ[NY]), theta: tipT };
+}
+function drawPrint(a1, a2, off) {
+  const ctx = printCv.getContext('2d'), k = 1024 / PP.w;
+  ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.fillStyle = '#fbfaf5'; ctx.fillRect(0, 0, 1024, 1024);
+  ctx.setTransform(k, 0, 0, k, 512, (0 - HZ + C.clamp.grip) * k);
+  if (a1 > 0) motif(ctx, 0, INK[0], 0.9 * a1, 0.9);
+  if (a2 > 0) { ctx.translate(off[0], off[1]); motif(ctx, 1, INK[1], 0.88 * a2, 0.9); }
+  printTex.needsUpdate = true;
+}
+drawPrint(0, 0, [0, 0]);
+
+/* 晾纸 / 拍摄区平台（基准边另一侧，悬挑在底板后缘外） */
+{
+  const p = part('dry', '晾纸 / 拍摄区平台', 60), m = mat(p, DRY.color, { roughness: 0.9 }), ms = mat(p, 0xb9c4cf, { metalness: 0.3 });
+  const top = PAPER_BACK_Y - C.paper.thick, d = DRY.z0 - DRY.z1;
+  bx(p, m, DRY.w, DRY.t, d, 0, top - DRY.t / 2, (DRY.z0 + DRY.z1) / 2);
+  bx(p, mat(p, 0x9fb3c4, { roughness: 1 }), DRY.w - 8, 0.3, 4, 0, top + 0.05, DRY.z1 + 6, null, false);   // 后缘挡边色带
+  for (const s of [-1, 1]) {
+    bx(p, ms, 12, top - DRY.t - C.board.h, 12, s * 96, (top - DRY.t + C.board.h) / 2, -162);            // 立柱（立在底板后部）
+    bx(p, ms, 10, 6, d - 20, s * 96, top - DRY.t - 3, (DRY.z0 + DRY.z1) / 2);                           // 托梁
+  }
+}
+
+/* =====================================================================
+ * T1：软垫夹（动态）+ 细线 + 重物 / 螺旋弹簧
+ * ===================================================================== */
+const T = C.t1;
+const clampP = part('clamp1', 'T1 软垫夹', 130);
+const clampG = new THREE.Group(); clampP.inner.add(clampG);       // 局部系：+z 沿纸切线，+y 为纸面法向，原点在自由边
+{
+  const mPad = mat(clampP, 0xe9a9a0, { roughness: 0.95 }), mB = mat(clampP, T.color, { metalness: 0.2 });
+  bx(clampP, mPad, T.padW, 2, T.padD, 0, -1.6, -T.padD / 2 + 2, clampG, false);                // 下软垫
+  bx(clampP, mB, T.padW, 2.2, T.padD, 0, -3.8, -T.padD / 2 + 2, clampG, false);
+  bx(clampP, mB, T.padW, 9, 6, 0, 1, -T.padD - 1, clampG, false);                                // 夹体
+  clampP.jaw = new THREE.Group(); clampP.jaw.position.set(0, 2.2, -T.padD - 1); clampG.add(clampP.jaw);
+  bx(clampP, mPad, T.padW, 2, T.padD, 0, 1.2, T.padD / 2 + 1, clampP.jaw, false);              // 上软垫
+  bx(clampP, mB, T.padW, 2.2, T.padD, 0, 3.4, T.padD / 2 + 1, clampP.jaw, false);
+  cy(clampP, mB, 1.6, 3, 0, 5, 3, clampG, 'x', false, 10);                                        // 线孔
+}
+const mThread = new THREE.MeshBasicMaterial({ color: 0x55616d });
+const threadP = part('thread', 'T1 细线', 0);
+const thread = makePolyline(threadP.inner, mThread, 28);
+const weightP = part('weight', 'T1 重物（G2）', 24);
+{
+  const m = mat(weightP, 0xb8a06a, { metalness: 0.5, roughness: 0.35 });
+  cy(weightP, m, T.weightR, T.weightH, 0, 0, 0, null, 'y', false, 24);
+  cy(weightP, m, 4, 5, 0, T.weightH / 2 + 2, 0, null, 'y', false, 12);
+}
+// 托板：重物被“托回”后停放的位置
+{
+  const p = PARTS.t1static, m = mat(p, T.color);
+  const yPlate = T.pulleyY - 16 - T.weightH - 8;
+  bx(p, m, 30, 3, 26, 0, yPlate, T.pulleyZ + T.pulleyR, null, false);
+  bx(p, m, 6, T.pulleyY - C.board.h + 4, 6, 0, (yPlate + C.board.h) / 2, T.pulleyZ + 22, null, false);
+}
+const LD0 = 16;
+
+/* 通用螺旋弹簧（TubeGeometry，端点变化时重建） */
+function makeSpring(parent, color, coilR, wire, coils) {
+  const mesh = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshStandardMaterial({ color, metalness: 0.6, roughness: 0.35 }));
+  mesh.castShadow = true; mesh.visible = false; parent.add(mesh);
+  const e1 = V3(), e2 = V3(), ax = V3(), u1 = V3(), u2 = V3();
+  return { mesh, set(a, b) {
+    if (e1.equals(a) && e2.equals(b)) return; e1.copy(a); e2.copy(b);
+    ax.copy(b).sub(a); const L = ax.length(); if (L < 1) return; ax.normalize();
+    u1.crossVectors(ax, Math.abs(ax.y) < 0.95 ? _up : V3(1, 0, 0)).normalize(); u2.crossVectors(ax, u1);
+    const pts = [], n = coils * 10, lead = Math.min(8, L * 0.12);
+    for (let i = 0; i <= n; i++) {
+      const t = i / n, ph = t * coils * Math.PI * 2, r = (t < 0.02 || t > 0.98) ? 0 : coilR;
+      const al = lead + (L - 2 * lead) * t;
+      pts.push(a.clone().addScaledVector(ax, i === 0 ? 0 : i === n ? L : al).addScaledVector(u1, Math.cos(ph) * r).addScaledVector(u2, Math.sin(ph) * r));
+    }
+    mesh.geometry.dispose(); mesh.geometry = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), n * 2, wire, 5, false);
+  } };
+}
+const spring1P = part('spring1', 'T1 弹簧（G1）', 0);
+const spring1 = makeSpring(spring1P.inner, 0x8a97a5, 7, 1.1, 15);
+
+/* =====================================================================
+ * T2：带毛毡压条（动态）+ 小弹簧
+ * ===================================================================== */
+const t2P = part('T2', 'T2 毛毡压条', 190);
+const T2 = C.t2, t2Cz = T2.feltZ0 + T2.feltD / 2;
+{
+  const mF = mat(t2P, 0x8d9b84, { roughness: 1 }), mB = mat(t2P, T2.color, { metalness: 0.15 });
+  bx(t2P, mF, T2.len, 3, T2.feltD, 0, PAPER_Y + 1.5, t2Cz, null, true);               // 毛毡（压在图案区外的纸边）
+  bx(t2P, mB, T2.len + 6, 7, T2.feltD, 0, PAPER_Y + 6.5, t2Cz, null, true);          // 刚性压条
+  for (const s of [-1, 1]) {
+    bx(t2P, mB, 8, 6, T2.rodZ - t2Cz + 4, s * T2.rodX, PAPER_Y + 13, (T2.rodZ + t2Cz) / 2 + 0, null, true);   // 悬臂
+    bx(t2P, mB, 14, 20, 14, s * T2.rodX, PAPER_Y + 14, T2.rodZ, null, true);                                   // 滑套
+    t2P.collars = (t2P.collars || []).concat(bx(t2P, mB, 16, 4, 16, s * T2.rodX, PAPER_Y + 24 + 32, T2.rodZ, null, true));   // 随压条移动的弹簧上挡圈
+  }
+}
+const spr2P = part('spring2', 'T2 限力小弹簧', 0);
+const spring2 = [-1, 1].map(() => makeSpring(spr2P.inner, 0x98a8b8, 5.5, 0.9, 7));
+const T2_LIFT = T2.parkY - PAPER_Y;       // 抬起高度
+const T2_COLLAR = PAPER_Y + 24 + 26;     // 弹簧上端固定挡圈高度（下压时弹簧略压缩 → 限定下压力）
+
+/* =====================================================================
+ * 工具：上色刷、棕擦；简化的“手”
+ * ===================================================================== */
+const brushP = part('brush', '上色刷', 160), brushG = new THREE.Group(); brushP.inner.add(brushG);
+{
+  const mH = mat(brushP, 0xc79a62), mBr = mat(brushP, 0xf0e6d2, { roughness: 1 }), mF = mat(brushP, 0xaab6c2, { metalness: 0.4 });
+  brushP.bristle = mBr;
+  bx(brushP, mBr, C.brush.w, 7, 20, 0, 3.5, 0, brushG, false);
+  bx(brushP, mF, C.brush.w + 2, 5, 12, 0, 9.5, 0, brushG, false);
+  const h = cy(brushP, mH, 4.2, 74, 0, 28, 0, brushG, 'y', false, 12); h.rotation.x = rad(-52); h.position.set(0, 40, 24);
+}
+const barenP = part('baren', '棕擦（砑印）', 160), barenG = new THREE.Group(); barenP.inner.add(barenG);
+{
+  const mD = mat(barenP, C.baren.color, { roughness: 0.9 }), mR = mat(barenP, 0x7a5a38, { roughness: 1 });
+  cy(barenP, mD, C.baren.r, C.baren.h, 0, C.baren.h / 2, 0, barenG, 'y', false, 40);
+  cy(barenP, mR, C.baren.r * 0.78, 4, 0, C.baren.h + 1.5, 0, barenG, 'y', false, 40);
+  const tor = new THREE.Mesh(new THREE.TorusGeometry(14, 3.2, 8, 24), mR); tor.rotation.x = Math.PI / 2; tor.position.y = C.baren.h + 8; tor.castShadow = true; barenG.add(tor);
+}
+const handP = part('hand', '手（示意）', 200), handG = new THREE.Group(); handP.inner.add(handG);
+const fingers = [];
+{
+  const mS = mat(handP, 0xf0cdb0, { roughness: 0.8 });                 // 局部系：原点 = 捏纸点，手从 +z 方向伸入
+  bx(handP, mS, 64, 14, 52, 0, 22, 40, handG, false);                   // 手掌
+  bx(handP, mS, 40, 24, 110, 0, 30, 125, handG, false).rotation.x = rad(-12);   // 前臂
+  for (let i = 0; i < 4; i++) {
+    const pv = new THREE.Group(); pv.position.set(-24 + i * 16, 22, 14); handG.add(pv);
+    bx(handP, mS, 12, 10, 34, 0, 0, -17, pv, false); fingers.push(pv);
+  }
+  const th = new THREE.Group(); th.position.set(0, 10, 14); handG.add(th); handP.thumb = th;
+  bx(handP, mS, 16, 9, 30, 0, 0, -13, th, false);
+}
+
+/* 力箭头 */
+function makeArrow(color) {
+  const g = new THREE.Group(), m = new THREE.MeshBasicMaterial({ color, depthTest: false, transparent: true, opacity: 0.95 });
+  const shaft = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 1, 10), m), head = new THREE.Mesh(new THREE.ConeGeometry(1, 1, 14), m);
+  shaft.renderOrder = head.renderOrder = 20; g.add(shaft, head); g.visible = false; scene.add(g);
+  return { g, set(a, b, w = 2.2) {
+    const d = b.clone().sub(a), L = d.length(), hl = Math.min(16, L * 0.4); d.normalize();
+    between(shaft, a, a.clone().addScaledVector(d, L - hl), w);
+    head.scale.set(w * 2.8, hl, w * 2.8); head.position.copy(b).addScaledVector(d, -hl / 2); head.quaternion.setFromUnitVectors(_up, d);
+  } };
+}
+const arrowT1 = makeArrow(0xe8562a), arrowT2 = makeArrow(0x1f78d1);
+
+/* =====================================================================
+ * 全局状态 S（每一步的 apply(u) 只负责写 S；applyState() 把 S 同步到场景）
+ * ===================================================================== */
+const UI = { t1: true, t2: true, g: 'G2', exploded: false, labels: true, allLabels: false, auto: true };
+const useT1 = () => UI.t1 && UI.g !== 'G0';       // G0 = 纯手工：不使用任何辅助机构
+const useT2 = () => UI.t2 && UI.g !== 'G0';
+const PARK_CLAMP = V3(0, PAPER_Y + 2, 150);
+const BARE_REST = V3(160, C.board.h, -55), BRUSH_REST = V3(160, C.board.h, 55);
+const HAND_AWAY = V3(0, 120, 330);
+
+function newState() {
+  return {
+    paper: { p: 0, lag: 0.3, tilt: 0, b: 0, lagB: -0.3 }, pr: [0, 0], prOff: [0, 0],
+    blk: [{ pos: BLK_HOME.clone(), front: 0, amt: 0 }, { pos: BLK_STORE.clone(), front: 0, amt: 0 }],
+    knob: [0, 0, 0],
+    brush: { pos: BRUSH_REST.clone(), yaw: 0.3, tilt: 0, load: -1 },
+    baren: { pos: BARE_REST.clone(), yaw: 0 },
+    t1: { eng: 0, open: 1, Ld: LD0, sag: 0, arrow: 0, f: 0.5 },
+    t2: { lift: 1, arrow: 0 },
+    hand: { vis: 0, pos: HAND_AWAY.clone(), grip: 0, press: 0 },
+    cam: { flash: 0, fov: 0, move: 0 }, meas: -1, gauge: 0, final: 0, note: '', hl: [],
+  };
+}
+let S = newState();
+const exploded = { v: 0 };                         // 0..1 平滑爆炸系数
+
+/* ---------- T1 几何：线 → 滑轮（上缘切线）→ 竖直向下 ---------- */
+function t1Geom(K) {
+  const off = wy('t1static'), zc = T.pulleyZ, yc = T.pulleyY + off, R = T.pulleyR;
+  const dz = K.z - zc, dy = K.y - yc, d = Math.hypot(dz, dy);
+  const phi = Math.atan2(dy, dz), al = Math.acos(Math.min(1, R / Math.max(d, R + 1e-3))), psi = Math.max(0, phi - al);
+  return { T: V3(0, yc + R * Math.sin(psi), zc + R * Math.cos(psi)), psi, len: Math.sqrt(Math.max(0, d * d - R * R)), yc, zc, R };
+}
+const _o = paperShape(0, 0.3, 0);                              // 打开姿态下自由边位置（用来标定细线长度）
+const K_OPEN = _o.tip.clone().add(V3(0, 0, 0));
+const g0 = (() => { const k = K_OPEN.clone(); const dz = k.z - T.pulleyZ, dy = k.y - T.pulleyY, d = Math.hypot(dz, dy), al = Math.acos(T.pulleyR / d), psi = Math.atan2(dy, dz) - al; return Math.sqrt(d * d - T.pulleyR ** 2) + T.pulleyR * psi; })();
+const LTOT = g0 + LD0 + 12;                                     // 细线总长（含第 3 步让重物下降的 12 mm）
+/* 夹子位于纸自由边时，重物的下降量（恒定细线长度 → 纸越靠近滑轮重物越低） */
+function dropFor(Kw) { const g = t1Geom(Kw), off = wy('t1static'); return Math.max(4, LTOT - g.len - g.R * g.psi); }
+
+/* ---------- 把状态 S 写到场景 ---------- */
+let printKey = '';
+const _tmp = { box: new THREE.Box3(), v: V3() };
+function applyState(time) {
+  const T1 = useT1(), T2on = useT2(), G = UI.g;
+  /* 宣纸 */
+  const sh = paperShape(S.paper.p, S.paper.lag, S.paper.tilt, S.paper.b, S.paper.lagB); S.tip = sh.tip; S.theta = sh.theta;
+  const pk = S.pr.map(v => v.toFixed(2)).join() + S.prOff.map(v => v.toFixed(2)).join(); if (pk !== printKey) { printKey = pk; drawPrint(S.pr[0], S.pr[1], S.prOff); }
+  /* 版 / 底座旋钮 */
+  blocks.forEach((o, i) => { o.p.inner.position.copy(S.blk[i].pos); o.p.inner.rotation.y = S.blk[i].rot || 0; drawBlock(i, S.blk[i].front, S.blk[i].amt); });
+  stageKnobs.forEach((k, i) => k.rotation.z = S.knob[i]);
+  /* 工具 */
+  brushP.inner.position.copy(S.brush.pos); brushG.rotation.set(S.brush.tilt, S.brush.yaw, 0);
+  brushP.bristle.color.set(S.brush.load < 0 ? 0xf0e6d2 : INK[S.brush.load]);
+  barenP.inner.position.copy(S.baren.pos); barenG.rotation.y = S.baren.yaw;
+  /* T1 */
+  for (const k of ['clamp1', 'thread', 'weight', 't1static', 'spring1']) PARTS[k].wrap.visible = T1;
+  PARTS.weight.wrap.visible = T1 && G === 'G2'; thread.hide();
+  PARTS.t1static.pulley.visible = G === 'G2'; PARTS.t1static.post.visible = G === 'G1';
+  spring1.mesh.visible = T1 && G === 'G1'; arrowT1.g.visible = false;
+  if (T1) {
+    const e = S.t1.eng, cp = PARK_CLAMP.clone().lerp(sh.tip, e), th = sh.theta * e;
+    clampP.inner.position.copy(cp); clampG.rotation.x = -th; clampP.jaw.rotation.x = -S.t1.open * 0.55;
+    const K = cp.clone().add(V3(0, Math.sin(th) * 3, Math.cos(th) * 3 + 0)).add(V3(0, wy('clamp1'), 0));
+    if (S.t1.auto) S.t1.Ld = dropFor(K);
+    if (G === 'G2') {
+      const g = t1Geom(K), pts = [], n = 9;
+      for (let i = 0; i <= n; i++) { const t = i / n, q = K.clone().lerp(g.T, t); q.y -= S.t1.sag * 4 * t * (1 - t) * Math.min(60, g.len * 0.25); pts.push(q); }
+      const steps = 6; for (let i = 1; i <= steps; i++) { const a = g.psi * (1 - i / steps); pts.push(V3(0, g.yc + g.R * Math.sin(a), g.zc + g.R * Math.cos(a))); }
+      const Ld = S.t1.Ld, hook = V3(0, g.yc - Ld, g.zc + g.R); pts.push(hook); thread.set(pts, 0.8);
+      weightP.inner.position.set(0, T.pulleyY - Ld - 4 - T.weightH / 2, T.pulleyZ + T.pulleyR);
+      S.t1.dir = g.T.clone().sub(K).normalize();
+    } else if (G === 'G1') {
+      const P = V3(0, TOP_Y + 3 + wy('t1static'), T.springPostZ - 2); spring1.set(K, P); S.t1.dir = P.clone().sub(K).normalize();
+    }
+    if (S.t1.arrow > 0.01) {
+      const d = S.t1.dir || V3(0, 0, 1), L = 62 * S.t1.arrow; arrowT1.set(K, K.clone().addScaledVector(d, L)); arrowT1.g.visible = true; S.t1.K = K;
+    }
+  }
+  /* T2 */
+  for (const k of ['T2', 't2rods', 'spring2']) PARTS[k].wrap.visible = T2on;
+  arrowT2.g.visible = false;
+  if (T2on) {
+    const lift = S.t2.lift * T2_LIFT; t2P.inner.position.y = lift;
+    const press = 1 - S.t2.lift, sl = 32 - 5 * press;                         // 下压时弹簧被压缩 5 mm（示意：限定下压力）
+    t2P.collars.forEach(c => c.position.y = PAPER_Y + 24 + sl);
+    spring2.forEach((sp, i) => { const x = (i ? 1 : -1) * T2.rodX, y0 = PAPER_Y + 24 + lift + wy('T2'); sp.mesh.visible = true; sp.set(V3(x, y0 + 2, T2.rodZ), V3(x, y0 + sl - 2, T2.rodZ)); });
+    if (S.t2.arrow > 0.01) { const y = PAPER_Y + wy('T2'); arrowT2.set(V3(0, y + 20 + 38 * S.t2.arrow, t2Cz), V3(0, y + 9, t2Cz), 2.6); arrowT2.g.visible = true; }
+  }
+  /* 手 */
+  PARTS.brush.dy = 90; PARTS.baren.dy = 130; PARTS.hand.dy = 130; PARTS.gantry.dy = 40;
+  const Hd = S.hand; handP.wrap.visible = Hd.vis > 0 && Hd.k > 0.01;
+  if (handP.wrap.visible) {
+    const tgt = Hd.target === 'press' ? V3(0, PAPER_Y + 16 + (1 - Hd.press) * 14, t2Cz + 26) : sh.tip.clone().add(V3(0, 18, 24));
+    handP.inner.position.copy(HAND_AWAY).lerp(tgt, Hd.k);
+    fingers.forEach(f => f.rotation.x = rad(8 + Hd.grip * 38 + Hd.press * 10)); handP.thumb.rotation.x = -rad(8 + Hd.grip * 20);
+  }
+  if (!T1 && S.t1.arrow > 0.01 && handP.wrap.visible) {
+    const K = sh.tip.clone().add(V3(0, wy('paper') + 2, 4)), d = V3(0, -0.25, 1).normalize(); S.t1.K = K; S.t1.dir = d;
+    arrowT1.set(K, K.clone().addScaledVector(d, 62 * S.t1.arrow)); arrowT1.g.visible = true;
+  }
+  /* 相机 */
+  const camP = PARTS.camera; camP.led.emissive.setRGB(S.cam.flash, S.cam.flash, S.cam.flash * 0.9); camP.fov.material.opacity = 0.16 * S.cam.fov;
+  {  // 相机沿悬臂移动：版面上方（z = 0）↔ 晾纸 / 拍摄区上方
+    const mv = sstep(S.cam.move); camP.inner.position.z = lerp(0, PRINT_BACK_Z, mv);
+    const hF = camP.lensY - lerp(TOP_Y, PAPER_BACK_Y, mv), half = lerp(118, 96, mv);
+    camP.fov.scale.set(half * Math.SQRT2, hF, half * Math.SQRT2); camP.fov.position.y = camP.lensY - hF / 2;
+  }
+  /* 高亮 */
+  const set = new Set(S.hl);
+  for (const k in PARTS) {
+    const p = PARTS[k], tgt = set.has(k) ? 1 : 0; p.hl += (tgt - p.hl) * 0.25;
+    const pulse = p.hl * (0.55 + 0.45 * Math.sin(time * 6));
+    for (const m of p.mats) { m.emissive.copy(m.userData.base); m.emissive.r += HL_COLOR.r * 0.34 * pulse; m.emissive.g += HL_COLOR.g * 0.34 * pulse; m.emissive.b += HL_COLOR.b * 0.34 * pulse; }
+  }
+}
+function updateExplode(dt) {
+  const tgt = UI.exploded ? 1 : 0; exploded.v += (tgt - exploded.v) * Math.min(1, dt * 5);
+  if (Math.abs(tgt - exploded.v) < 1e-3) exploded.v = tgt;
+  for (const k in PARTS) PARTS[k].wrap.position.y = exploded.v * PARTS[k].dy;
+}
+
+/* ---------- 自检辅助：穿模 / 夹具侵入图案区 ---------- */
+function runChecks() {
+  scene.updateMatrixWorld(true);
+  const solids = []; scene.traverse(o => { if (o.isMesh && o.userData.solid) { let v = true, q = o; while (q) { if (!q.visible) v = false; q = q.parent; } if (v) solids.push(o); } });
+  const boxes = solids.map(m => new THREE.Box3().setFromObject(m).expandByScalar(-0.15));
+  const pos = paperGeo.attributes.position, off = wy('paper'), hits = [];
+  for (let j = 0; j <= NY; j++) { if (rowS[j] < 0.5) continue;
+    for (let i = 0; i <= NX; i += 2) { const k = j * (NX + 1) + i; _tmp.v.set(pos.getX(k), pos.getY(k) + off, pos.getZ(k));
+      for (let b = 0; b < boxes.length; b++) if (boxes[b].containsPoint(_tmp.v)) { hits.push(solids[b].userData.part + '@s=' + rowS[j].toFixed(0) + ',x=' + _tmp.v.x.toFixed(0)); break; } } }
+  const P = C.block.pattern / 2, out = [];
+  const chk = (name, obj) => { if (!obj.visible && !(obj.parent && obj.parent.visible)) return; const b = new THREE.Box3().setFromObject(obj);
+    if (b.min.y < PAPER_Y + 10 + off && b.max.y > PAPER_Y - 2 + off && b.max.x > -P && b.min.x < P && b.max.z > -P && b.min.z < P) out.push(name); };
+  if (PARTS.T2.wrap.visible && S.t2.lift < 0.5) chk('T2 毛毡压条', PARTS.T2.inner);
+  if (PARTS.clamp1.wrap.visible) chk('T1 软垫夹', clampG);
+  return { penetrations: hits.length, samples: hits.slice(0, 6), patternIntrusion: out };
+}
+
+/* =====================================================================
+ * 动画时间轴：每一步都是独立对象 { id, dur, cap(), hl(), apply(u) }
+ * apply(u) 只写“绝对状态”到 S，因此可随意跳步/回放。增删步骤只需改 STEPS 数组。
+ * ===================================================================== */
+/* [示意] 第 2 色相对第 1 色的套准偏差：m 为平均偏差，sd 为重复离散度（mm）。
+ * G1 与 G2 取相同值——不预设恒力方案优于弹簧方案，以对照实验为准；G0（纯手工）离散度示意得稍大。 */
+const devSpec = () => (UI.g === 'G0' || (!useT1() && !useT2())) ? { m: 0.5, sd: 0.45 } : (useT1() && useT2()) ? { m: 0.15, sd: 0.12 } : { m: 0.3, sd: 0.28 };
+const ink = ['第 1 版', '第 2 版'];
+const FIX_KNOB = [2.4, -1.7, 1.1];
+const handOn = (k, tgt, grip, press = 0) => Object.assign(S.hand, { vis: 1, target: tgt, k, grip, press });
+const LD_CLOSED = dropFor(V3(0, PAPER_Y, HZ + FLAP + 3));
+const tri = (f, n) => Math.cos(f * n * Math.PI);                                // 往复摆动
+
+/* 每个回合（r = 0 第 1 色，r = 1 第 2 色）的基线状态：版的位置、已完成的印痕 */
+function base(r) {
+  const [A, B] = S.blk;
+  if (r === 0) { A.pos.copy(BLK_HOME); B.pos.copy(BLK_STORE); S.pr[0] = S.pr[0] || 0; S.pr[1] = 0; }
+  else {
+    A.pos.copy(BLK_STORE); A.front = 1; A.amt = 0.32; B.pos.copy(BLK_HOME); B.rot = 0; S.pr[0] = 1; S.knob = FIX_KNOB.slice();
+    S.prOff = [devSpec().m * 0.8, devSpec().m * 0.6];
+  }
+}
+const paperOpen = (p = 0, lag = 0.3, tilt = 0) => Object.assign(S.paper, { p, lag, tilt, b: 0 });
+
+function round(r) {
+  const nm = ink[r], tag = r ? '（第 2 色 · 重复步骤 2–8）' : '', b = S.blk;
+  const pre = r ? '步骤10 · ' : '', B = () => S.blk[r];
+  return [
+    { id: '刷色', dur: 7, hl: () => ['brush', 'block' + (r + 1)],
+      cap: () => `${pre}步骤2 · 在${nm}上刷水性颜料（版面渐变上色）${tag}`,
+      apply(u) {
+        base(r); paperOpen(); const f = seg(u, 0.22, 0.84), P = BLK_HOME.y + C.block.h;
+        const hov = V3(-46, P + 26, -62), at = V3(48 * tri(f, 4), P + 4.5, lerp(-62, 62, f));
+        const to = u < 0.2 ? BRUSH_REST.clone().lerp(hov, segS(u, 0, 0.2)) : u < 0.84 ? at : V3(48 * tri(1, 4), P + 4.5, 62).lerp(BRUSH_REST, segS(u, 0.84, 1));
+        if (u > 0.1 && u < 0.2) to.y += 14 * Math.sin(Math.PI * (u - 0.1) / 0.1) * 0.0;
+        S.brush.pos.copy(to); S.brush.load = u > 0.08 ? r : -1; S.brush.tilt = u > 0.2 && u < 0.84 ? 0.3 : 0.1 + 0.2 * (u < 0.2);
+        S.brush.yaw = 0; B().front = u > 0.2 ? f : 0; B().amt = 1;
+      } },
+    { id: 'T1', dur: 6, hl: () => useT1() ? ['clamp1', 'weight', 'spring1', 'thread', 't1static'] : ['hand', 'paper'],
+      cap: () => useT1()
+        ? `${pre}步骤3 · T1 覆纸前辅助落位：软垫夹夹住纸的自由边，${UI.g === 'G1' ? '弹簧' : '重物缓慢下降'}产生轻度张力`
+        : `${pre}步骤3 · 手工拉纸：张力大小与方向不可控（${UI.g === 'G0' ? 'G0 纯手工' : '未启用 T1'}）`,
+      apply(u) {
+        base(r); B().front = 1; B().amt = 1; const w = segS(u, 0.52, 0.92); paperOpen(0, 0.3, 0.07 * w);
+        Object.assign(S.t1, { auto: false, arrow: 0 });
+        if (useT1()) {
+          S.t1.eng = segS(u, 0, 0.36); S.t1.open = 1 - segS(u, 0.36, 0.5); S.t1.Ld = LD0 + 12 * w;
+          S.t1.sag = 0.7 * (1 - segS(u, 0.3, 0.52)); S.t1.arrow = segS(u, 0.62, 0.82); S.gauge = segS(u, 0.6, 0.72);
+        } else { handOn(segS(u, 0, 0.4), 'tip', segS(u, 0.4, 0.55)); S.t1.arrow = segS(u, 0.62, 0.82); S.gauge = segS(u, 0.6, 0.72); }
+      } },
+    { id: '翻纸', dur: 6, hl: () => ['paper', useT1() ? 'clamp1' : 'hand'],
+      cap: () => `${pre}步骤4 · 翻纸：纸绕基准边卷曲翻转，落到木版上`,
+      apply(u) {
+        base(r); B().front = 1; B().amt = 1; paperOpen(sstep(u) * 0.9, 0.3, 0.07 * (1 - seg(u, 0, 0.3)));
+        Object.assign(S.t1, { auto: true, eng: 1, open: 0, sag: 0, arrow: 1 }); S.gauge = 1;
+        if (!useT1()) handOn(1, 'tip', 1); S.t1.Ld = LD0 + 12;
+      } },
+    { id: '释放T1', dur: 5, hl: () => ['clamp1', 'paper', 'weight'],
+      cap: () => `${pre}步骤5 · 纸接触颜料前后 T1 释放：接触颜料后不再拉纸，避免拖影`,
+      apply(u) {
+        base(r); B().front = 1; B().amt = 1; paperOpen(0.9 + 0.1 * segS(u, 0, 0.45), 0.3, 0);
+        const rel = segS(u, 0.5, 0.64), ret = segS(u, 0.66, 1);
+        Object.assign(S.t1, { auto: ret === 0, eng: 1 - ret, open: rel, sag: 0.5 * ret, arrow: 1 - segS(u, 0.5, 0.6) });
+        S.gauge = 1 - segS(u, 0.5, 0.62); S.t1.Ld = lerp(LD_CLOSED, LD0, ret);
+        if (!useT1()) handOn(1 - ret, 'tip', 1 - rel);
+      } },
+    { id: 'T2', dur: 4.5, hl: () => useT2() ? ['T2', 'spring2', 't2rods'] : ['hand'],
+      cap: () => useT2() ? `${pre}步骤6 · T2 抗滑移：毛毡压条只压图案区以外的纸边，下压力由小弹簧限定`
+                         : `${pre}步骤6 · 手工按压纸边：压力不可控，纸张可能滑移（${UI.g === 'G0' ? 'G0 纯手工' : '未启用 T2'}）`,
+      apply(u) {
+        base(r); B().front = 1; B().amt = 1; paperOpen(1); S.t1.eng = 0; S.t1.auto = false; S.t1.Ld = LD0;
+        if (useT2()) { S.t2.lift = 1 - segS(u, 0, 0.6); S.t2.arrow = segS(u, 0.55, 0.8); }
+        else { handOn(segS(u, 0, 0.55), 'press', 0.3, segS(u, 0.55, 0.8)); }
+      } },
+    { id: '砑印', dur: 6.5, hl: () => ['baren', 'paper'],
+      cap: () => `${pre}步骤7 · 砑印：棕擦在纸背来回擦动数次`,
+      apply(u) {
+        base(r); paperOpen(1); S.t1.eng = 0; S.t1.auto = false; S.t1.Ld = LD0;
+        if (useT2()) { S.t2.lift = 0; S.t2.arrow = 1; } else handOn(1, 'press', 0.3, 1);
+        const f = seg(u, 0.25, 0.85), top = PAPER_Y + 0.6, hov = V3(-36, top + 34, -22);
+        const p = u < 0.25 ? BARE_REST.clone().lerp(hov, segS(u, 0, 0.18)) : u < 0.85 ? V3(36 * tri(f, 6), top, lerp(-22, 22, f)) : V3(36 * tri(1, 6), top, 22).lerp(BARE_REST, segS(u, 0.85, 1));
+        if (u >= 0.18 && u < 0.25) p.copy(hov).setY(lerp(hov.y, top, segS(u, 0.18, 0.25)));
+        if (u >= 0.85 && u < 0.92) p.y = lerp(top, top + 34, segS(u, 0.85, 0.92));
+        S.baren.pos.copy(p); S.baren.yaw = 0.35 * Math.sin(f * 20);
+        B().front = 1; B().amt = lerp(1, 0.32, f);
+      } },
+    { id: '揭纸', dur: 6.5, hl: () => ['paper', 'T2', 'hand'],
+      cap: () => `${pre}步骤8 · T2 释放，揭纸翻回：纸面上出现${nm.replace('版', '色')}的印痕和十字套准标记`,
+      apply(u) {
+        base(r); B().front = 1; B().amt = 0.32; S.t1.eng = 0; S.t1.auto = false; S.t1.Ld = LD0;
+        const lift = segS(u, 0.04, 0.2); S.t2.lift = lift; S.t2.arrow = 1 - segS(u, 0.0, 0.1);
+        const peel = segS(u, 0.3, 0.95); paperOpen(1 - peel, -0.3, 0);
+        const grip = segS(u, 0.18, 0.3), away = segS(u, 0.94, 1);
+        if (!useT2()) handOn(u < 0.14 ? 1 - segS(u, 0, 0.14) : 0, 'press', 0.3, 1 - segS(u, 0, 0.1));
+        if (u >= 0.14 || useT2()) handOn(segS(u, 0.1, 0.28) * (1 - away), 'tip', grip * (1 - segS(u, 0.9, 0.96)));
+        S.pr[r] = segS(u, 0.33, 0.6); S.prOff = [devSpec().m * 0.8, devSpec().m * 0.6];
+        S.blk[r].amt = 0.32; S.final = 0;
+      } },
+  ];
+}
+
+const STEPS = [];
+STEPS.push({ id: '固纸', dur: 4, hl: () => ['ref', 'paper'],
+  cap: () => '步骤1 · 润湿后的宣纸以基准边单边固定（传统做法，基准不动）',
+  apply(u) { S = newState(); S.paper.p = 0.2 * (1 - segS(u, 0, 0.75)); S.paper.lag = 0.3; } });
+STEPS.push(...round(0));
+STEPS.push({ id: '测量', dur: 10, hl: () => ['paper', 'dry', 'camera', 'hand'], enter: 'meas',
+  cap: () => '步骤9 · 揭纸后，把纸绕基准边翻到另一侧的晾纸 / 拍摄区（印面朝上）；相机沿悬臂移到上方拍照：点阵识别 + 刚性 / 仿射 / 局部残差分解（示意）',
+  apply(u) {
+    base(0); S.pr[0] = 1; S.blk[0].front = 1; S.blk[0].amt = 0.32; S.t2.lift = 1;
+    paperOpen(0, -0.3, 0); S.paper.b = segS(u, 0.08, 0.34); S.paper.lagB = -0.3;           // 自由端领先（手捏住自由边翻过去）
+    handOn(segS(u, 0, 0.08) * (1 - segS(u, 0.36, 0.44)), 'tip', segS(u, 0.06, 0.1) * (1 - segS(u, 0.34, 0.38)));
+    S.cam.move = segS(u, 0.4, 0.56); S.cam.fov = segS(u, 0.56, 0.62) * (1 - segS(u, 0.8, 0.88));
+    S.cam.flash = Math.max(0, 1 - Math.abs(u - 0.64) / 0.04); S.meas = u > 0.66 ? seg(u, 0.66, 1) : -1;
+  } });
+STEPS.push({ id: '换版', dur: 9, hl: () => ['paper', 'block1', 'block2', 'stage', 'camera'],
+  cap: () => '步骤10 · 拍完后把纸翻回基准边前方，换上第 2 版，并按测量结果微调 X / Y / θ（基础对版功能）',
+  apply(u) {
+    base(0); S.pr[0] = 1; S.blk[0].front = 1; S.blk[0].amt = 0.32; S.meas = u < 0.1 ? 1 : -1; S.t2.lift = 1;
+    S.cam.move = 1 - segS(u, 0, 0.16);
+    paperOpen(0, -0.3, 0); S.paper.b = 1 - segS(u, 0.06, 0.24); S.paper.lagB = 0.3;
+    handOn(segS(u, 0, 0.06) * (1 - segS(u, 0.26, 0.32)), 'tip', segS(u, 0.04, 0.08) * (1 - segS(u, 0.24, 0.28)));
+    const up = segS(u, 0.3, 0.45), sl = segS(u, 0.45, 0.68), dn = segS(u, 0.68, 0.84), fx = segS(u, 0.84, 1);
+    const A = S.blk[0].pos, Bp = S.blk[1].pos, o = CONFIG.stageOffset;
+    A.set(lerp(0, BLK_STORE.x, sl), lerp(lerp(BLK_HOME.y, 120, up), BLK_STORE.y, dn), 0);
+    Bp.set(lerp(BLK_STORE.x, 0, sl) + o.x * (1 - fx) * sl, lerp(lerp(BLK_STORE.y, 150, up), BLK_HOME.y, dn), o.z * (1 - fx) * sl);
+    S.blk[1].rot = rad(o.th) * (1 - fx); S.knob = FIX_KNOB.map(k => k * fx);
+  } });
+STEPS.push(...round(1));
+STEPS.push({ id: '完成', dur: 6, hl: () => ['paper'], enter: 'close',
+  cap: () => '完成双色套印',
+  apply(u) {
+    base(1); S.pr[1] = 1; S.blk[1].front = 1; S.blk[1].amt = 0.32; S.t2.lift = 1; paperOpen(0, -0.3, 0);
+    S.final = segS(u, 0.15, 0.5);
+  } });
+
+/* ---------- 时间轴控制器 ---------- */
+const TL = { idx: 0, u: 0, playing: true, speed: 1, onEnd: null };
+function seek(idx, u = 0) {
+  idx = Math.max(0, Math.min(STEPS.length - 1, idx)); S = newState();
+  for (let i = 0; i < idx; i++) STEPS[i].apply(1);
+  STEPS[idx].apply(u); TL.idx = idx; TL.u = u;
+}
+function tick(dt) {
+  if (TL.playing) {
+    TL.u += dt * TL.speed / STEPS[TL.idx].dur;
+    if (TL.u >= 1) {
+      if (TL.idx < STEPS.length - 1) { STEPS[TL.idx].apply(1); TL.idx++; TL.u -= 1; onStepEnter(); }
+      else { TL.u = 1; TL.playing = false; syncPlayBtn(); if (TL.onEnd) { const f = TL.onEnd; TL.onEnd = null; f(); } }
+    }
+  }
+  STEPS[TL.idx].apply(TL.u);
+}
+const totalDur = () => STEPS.reduce((a, s) => a + s.dur, 0);
+const progress = () => (STEPS.slice(0, TL.idx).reduce((a, s) => a + s.dur, 0) + TL.u * STEPS[TL.idx].dur) / totalDur();
+let autoViewSet = false;
+function onStepEnter() {
+  const st = STEPS[TL.idx];
+  if (UI.auto && st.enter) { goView(st.enter, 1.4); autoViewSet = true; }
+  else if (autoViewSet) { goView('iso', 1.0); autoViewSet = false; }
+}
+
+/* =====================================================================
+ * 画面叠加层（全部画在一张 2D 画布上：字幕、标签、力窗口、测量面板、特写小窗）
+ * —— 录制视频时与 WebGL 画面合成，所以字幕也会进入 webm。
+ * ===================================================================== */
+const ov = document.getElementById('ov'), octx = ov.getContext('2d');
+const FONT = '"PingFang SC","Microsoft YaHei","Noto Sans CJK SC","WenQuanYi Zen Hei",sans-serif';
+const _p = V3();
+function toScreen(v, W, H) { _p.copy(v).project(camera); return { x: (_p.x * 0.5 + 0.5) * W, y: (-_p.y * 0.5 + 0.5) * H, ok: _p.z < 1 }; }
+function rr(ctx, x, y, w, h, r) { ctx.beginPath(); ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r); ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath(); }
+function wrapText(ctx, text, maxW) {
+  const out = []; let line = '';
+  for (const ch of text) { if (ctx.measureText(line + ch).width > maxW) { out.push(line); line = ch; } else line += ch; }
+  if (line) out.push(line); return out;
+}
+function bubble(ctx, text, x, y, o = {}) {
+  ctx.font = `${o.bold ? 'bold ' : ''}${o.size || 13}px ${FONT}`; const w = ctx.measureText(text).width + 14, h = (o.size || 13) + 10;
+  const bx0 = x - (o.align === 'right' ? w : o.align === 'center' ? w / 2 : 0);
+  ctx.fillStyle = o.bg || 'rgba(255,255,255,.93)'; ctx.strokeStyle = o.border || '#aeb9c4'; ctx.lineWidth = o.bw || 1;
+  rr(ctx, bx0, y - h / 2, w, h, 6); ctx.fill(); ctx.stroke();
+  ctx.fillStyle = o.color || '#26323d'; ctx.textBaseline = 'middle'; ctx.textAlign = 'left'; ctx.fillText(text, bx0 + 7, y + 0.5);
+}
+
+/* ---- 标签表：anchor 返回世界坐标；dx/dy 为屏幕偏移 ---- */
+const rowPt = (j, x = 0) => V3(x, rowY[j] + wy('paper'), rowZ[j]);
+const LABELS = [
+  { part: 'board', text: '底板 450×350×20', a: () => V3(165, 20 + wy('board'), 150), dx: 40, dy: 38, minor: true },
+  { part: 'ref', text: '传统单边固纸（基准，不动）', a: () => V3(-90, TOP_Y + 12 + wy('ref'), -118), dx: -70, dy: -64, hot: true },
+  { part: 'ref', text: '刚性夹纸压条 · 2 定位销 + 2 手拧螺钉', a: () => V3(88, TOP_Y + 12 + wy('ref'), -106), dx: 70, dy: -34, minor: true },
+  { part: 'dry', text: '晾纸 / 拍摄区（印面朝上）', a: () => V3(-100, PAPER_BACK_Y + wy('dry'), -240), dx: -60, dy: -40 },
+  { part: 'paper', text: '宣纸 200×200（细分 60×60）', a: () => rowPt(44, 75), dx: 70, dy: -44 },
+  { part: 'block1', text: '第 1 版 130×130（图案区 120×120）', a: () => S.blk[0].pos.clone().add(V3(-64, 20 + wy('block1'), 62)), dx: -50, dy: 40 },
+  { part: 'block2', text: '第 2 版', a: () => S.blk[1].pos.clone().add(V3(-40, 20 + wy('block2'), 64)), dx: -10, dy: 36, minor: true },
+  { part: 'stage', text: '基础对版功能：X / Y / θ 微调旋钮', a: () => V3(0, C.knob.y + wy('stage'), C.tray.z0 + C.tray.d + 12), dx: -40, dy: 56, hot: true },
+  { part: 'clamp1', text: 'T1 软垫夹', a: () => PARTS.clamp1.inner.position.clone().add(V3(0, 6 + wy('clamp1'), 0)), dx: 52, dy: -30 },
+  { part: 'weight', text: '重物 + 滑轮（G2 近似恒力）', a: () => V3(0, weightP.inner.position.y - 12 + wy('weight'), T.pulleyZ + T.pulleyR), dx: 90, dy: 10 },
+  { part: 'spring1', text: '弹簧（G1，力随伸长变化）', a: () => V3(0, TOP_Y + 6 + wy('t1static'), 150), dx: 70, dy: 40 },
+  { part: 't1static', text: '立柱（G1 弹簧固定点）', a: () => V3(0, TOP_Y + 6 + wy('t1static'), T.springPostZ), dx: 60, dy: 70, only: 'G1', minor: true },
+  { part: 'T2', text: 'T2 毛毡压条（只压图案区外）', a: () => V3(70, PAPER_Y + 8 + wy('T2') + S.t2.lift * T2_LIFT, t2Cz), dx: 80, dy: -48 },
+  { part: 'spring2', text: '限力小弹簧', a: () => V3(T2.rodX, PAPER_Y + 40 + wy('T2') + S.t2.lift * T2_LIFT * 0.6, T2.rodZ), dx: 60, dy: -20, minor: true },
+  { part: 'camera', text: '相机（视觉测量）', a: () => V3(30, C.gantry.beamY - 30 + wy('camera'), 20), dx: 70, dy: -26 },
+  { part: 'gantry', text: '龙门支架', a: () => V3(C.gantry.legX, 250 + wy('gantry'), C.gantry.legZ), dx: 30, dy: -30, minor: true },
+  { part: 'brush', text: '上色刷', a: () => S.brush.pos.clone().add(V3(0, 14 + wy('brush'), 0)), dx: 40, dy: -34, minor: true },
+  { part: 'baren', text: '棕擦', a: () => S.baren.pos.clone().add(V3(0, 22 + wy('baren'), 0)), dx: 50, dy: -34, minor: true },
+  { part: 'hand', text: '手（示意）', a: () => PARTS.hand.inner.position.clone().add(V3(0, 40 + wy('hand'), 40)), dx: 50, dy: -34 },
+];
+function partVisible(k) { const p = PARTS[k]; return p && p.wrap.visible && (k !== 'brush' || true); }
+
+/* ---- 力窗口（示意） ---- */
+function gaugeValue(time) {
+  if (UI.g === 'G0' || !useT1()) return 0.5 + 0.42 * Math.sin(time * 2.6) * Math.cos(time * 1.1 + 1);
+  if (UI.g === 'G1') return 0.7 - 0.38 * S.paper.p + 0.0;
+  return 0.5;
+}
+function drawGauge(ctx, W, H, time) {
+  if (S.gauge < 0.01) return;
+  const x = W - 150, y = H - 330, w = 120, h = 190; ctx.save(); ctx.globalAlpha = S.gauge;
+  ctx.fillStyle = 'rgba(255,255,255,.94)'; ctx.strokeStyle = '#aeb9c4'; rr(ctx, x, y, w, h + 64, 8); ctx.fill(); ctx.stroke();
+  ctx.fillStyle = '#26323d'; ctx.font = `bold 13px ${FONT}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('拉力窗口（示意）', x + w / 2, y + 16);
+  const bx0 = x + 30, by0 = y + 34, bw = 26, bh = h - 26;
+  ctx.fillStyle = '#e6ebf0'; ctx.fillRect(bx0, by0, bw, bh);
+  const lo = 0.3, hi = 0.7; ctx.fillStyle = 'rgba(70,170,110,.45)'; ctx.fillRect(bx0, by0 + bh * (1 - hi), bw, bh * (hi - lo));
+  ctx.strokeStyle = '#2f8f57'; ctx.lineWidth = 1.5; ctx.strokeRect(bx0, by0 + bh * (1 - hi), bw, bh * (hi - lo));
+  ctx.fillStyle = '#26323d'; ctx.font = `12px ${FONT}`; ctx.textAlign = 'left'; ctx.fillText('Fmax', bx0 + bw + 6, by0 + bh * (1 - hi)); ctx.fillText('Fmin', bx0 + bw + 6, by0 + bh * (1 - lo));
+  const f = Math.max(0.02, Math.min(0.98, gaugeValue(time))), my = by0 + bh * (1 - f), inside = f >= lo && f <= hi;
+  ctx.fillStyle = inside ? '#2f8f57' : '#d0452f'; ctx.beginPath(); ctx.moveTo(bx0 - 2, my); ctx.lineTo(bx0 - 14, my - 7); ctx.lineTo(bx0 - 14, my + 7); ctx.fill(); ctx.fillRect(bx0, my - 1.5, bw, 3);
+  ctx.textAlign = 'center'; ctx.font = `bold 12px ${FONT}`; ctx.fillStyle = inside ? '#2f8f57' : '#d0452f';
+  ctx.fillText(inside ? '在窗口内' : '超出窗口', x + w / 2, y + h + 12); ctx.fillStyle = '#6b7a89'; ctx.font = `11px ${FONT}`;
+  ctx.fillText(UI.g === 'G2' ? '恒力（重物）' : UI.g === 'G1' ? '随伸长变化（弹簧）' : '人工：不可控', x + w / 2, y + h + 32); ctx.fillText('数值为示意', x + w / 2, y + h + 48);
+  ctx.restore();
+}
+
+/* ---- 测量面板（示意）：点阵识别 + 刚性 / 仿射 / 局部残差 ---- */
+function arrowField(ctx, x, y, s, fn, scale, color) {
+  ctx.strokeStyle = color; ctx.fillStyle = color; ctx.lineWidth = 1.4;
+  for (let i = 0; i < 5; i++) for (let j = 0; j < 5; j++) {
+    const px = (i - 2) / 2, py = (j - 2) / 2, [vx, vy] = fn(px, py), cx = x + (i + 0.5) * s / 5, cy = y + (j + 0.5) * s / 5;
+    const ex = cx + vx * scale, ey = cy + vy * scale; ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(ex, ey); ctx.stroke();
+    const a = Math.atan2(vy, vx); if (Math.hypot(vx, vy) * scale > 2.5) { ctx.beginPath(); ctx.moveTo(ex, ey); ctx.lineTo(ex - 5 * Math.cos(a - 0.45), ey - 5 * Math.sin(a - 0.45)); ctx.lineTo(ex - 5 * Math.cos(a + 0.45), ey - 5 * Math.sin(a + 0.45)); ctx.fill(); }
+    ctx.beginPath(); ctx.arc(cx, cy, 1.4, 0, 7); ctx.fill();
+  }
+}
+const hash2 = (i, j) => { const s = Math.sin(i * 127.1 + j * 311.7) * 43758.5453; return s - Math.floor(s); };
+function drawMeasure(ctx, W, H) {
+  if (S.meas < 0) return; const m = S.meas, w = 316, x = W - w - 12, y = 48, h = 330;
+  ctx.save(); ctx.fillStyle = 'rgba(255,255,255,.95)'; ctx.strokeStyle = '#aeb9c4'; ctx.lineWidth = 1; rr(ctx, x, y, w, h, 10); ctx.fill(); ctx.stroke();
+  ctx.fillStyle = '#26323d'; ctx.font = `bold 14px ${FONT}`; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.fillText('视觉测量（示意）', x + 12, y + 18);
+  ctx.fillStyle = '#c0392b'; ctx.font = `12px ${FONT}`; ctx.textAlign = 'right'; ctx.fillText('示意，非实测数据', x + w - 12, y + 18);
+  const ix = x + 12, iy = y + 36, is = 130, sc = seg(m, 0, 0.3);
+  ctx.fillStyle = '#16202a'; ctx.fillRect(ix, iy, is, is);
+  for (let i = 0; i < 11; i++) for (let j = 0; j < 11; j++) {
+    const px = ix + 8 + i * (is - 16) / 10 + (hash2(i, j) - 0.5) * 2.6 * (m > 0.5 ? 1 : 0.4), py = iy + 8 + j * (is - 16) / 10 + (hash2(j, i) - 0.5) * 2.6 * (m > 0.5 ? 1 : 0.4);
+    const on = (j / 10) < sc * 1.1; ctx.fillStyle = on ? '#6fe0a0' : '#3a4a58'; ctx.beginPath(); ctx.arc(px, py, on ? 2.2 : 1.4, 0, 7); ctx.fill();
+  }
+  if (sc < 1) { ctx.strokeStyle = 'rgba(120,255,180,.9)'; ctx.lineWidth = 2; const ly = iy + is * sc; ctx.beginPath(); ctx.moveTo(ix, ly); ctx.lineTo(ix + is, ly); ctx.stroke(); }
+  ctx.strokeStyle = '#ffd35a'; ctx.lineWidth = 1.5; for (const [cx, cy] of [[0.1, 0.1], [0.9, 0.1], [0.1, 0.9], [0.9, 0.9]]) if (sc > 0.9) { const px = ix + cx * is, py = iy + cy * is; ctx.beginPath(); ctx.moveTo(px - 6, py); ctx.lineTo(px + 6, py); ctx.moveTo(px, py - 6); ctx.lineTo(px, py + 6); ctx.stroke(); }
+  ctx.fillStyle = '#26323d'; ctx.textAlign = 'left'; ctx.font = `12px ${FONT}`;
+  const lines = ['点阵识别：', '· 提取网格点与四角十字', '· 与版面基准点阵配准', '· 逐点位移 → 误差分解'];
+  lines.forEach((t, i) => { ctx.globalAlpha = i === 0 ? 1 : seg(m, 0.08 * i, 0.08 * i + 0.1); ctx.fillText(t, ix + is + 12, iy + 12 + i * 22); }); ctx.globalAlpha = 1;
+  const fs = 86, fy = y + 190, titles = ['刚性', '仿射', '局部残差'], cols = ['#2f6fb3', '#2f8f57', '#c0392b'];
+  const fns = [(px, py) => [0.9 - 0.45 * py, -0.55 + 0.45 * px], (px, py) => [0.35 * px + 0.1 * py, -0.05 * px - 0.3 * py], (px, py) => [(hash2(px * 7, py * 3) - 0.5) * 1.0, (hash2(py * 5, px * 9) - 0.5) * 1.0]];
+  const sca = [11, 11, 11];
+  for (let k = 0; k < 3; k++) {
+    const a = seg(m, 0.3 + 0.2 * k, 0.4 + 0.2 * k), fx = x + 12 + k * (fs + 15); ctx.globalAlpha = a;
+    ctx.fillStyle = '#f2f5f8'; ctx.fillRect(fx, fy, fs, fs); ctx.strokeStyle = '#c9d1d9'; ctx.lineWidth = 1; ctx.strokeRect(fx, fy, fs, fs);
+    arrowField(ctx, fx, fy, fs, fns[k], sca[k] * a, cols[k]);
+    ctx.fillStyle = cols[k]; ctx.font = `bold 13px ${FONT}`; ctx.textAlign = 'center'; ctx.fillText(titles[k], fx + fs / 2, fy + fs + 16);
+    if (k < 2) { ctx.fillStyle = '#6b7a89'; ctx.font = `bold 16px ${FONT}`; ctx.fillText('+', fx + fs + 7.5, fy + fs / 2); }
+  }
+  ctx.globalAlpha = seg(m, 0.8, 0.95); ctx.fillStyle = '#51606f'; ctx.font = `12px ${FONT}`; ctx.textAlign = 'left';
+  ctx.fillText('总位移场 = 刚性 + 仿射 + 局部残差；', x + 12, y + 190 + fs + 40); ctx.fillText('刚性 / 仿射部分可由 X / Y / θ 微调抵消。', x + 12, y + 190 + fs + 58);
+  ctx.restore();
+}
+
+/* ---- 特写小窗：两色十字标记对齐（示意放大） ---- */
+const DEV_NOTE = '偏差为示意值，实际效果以 G0/G1/G2 对照实验数据为准';
+function drawFinal(ctx, W, H) {
+  if (S.final < 0.01) return; const a = S.final, dv = devSpec();
+  /* 固定显示的说明条（特写画面顶部居中） */
+  ctx.save(); ctx.globalAlpha = a; ctx.font = `bold 16px ${FONT}`; const nw = ctx.measureText(DEV_NOTE).width + 30;
+  ctx.fillStyle = 'rgba(255,248,230,.97)'; ctx.strokeStyle = '#c0392b'; ctx.lineWidth = 2; rr(ctx, W / 2 - nw / 2, 50, nw, 34, 17); ctx.fill(); ctx.stroke();
+  ctx.fillStyle = '#a3301f'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(DEV_NOTE, W / 2, 67.5); ctx.restore();
+  const w = 260, h = 318, x = W - w - 14, y = Math.max(96, H / 2 - h / 2 - 40);
+  ctx.save(); ctx.globalAlpha = a; ctx.fillStyle = 'rgba(255,255,255,.96)'; ctx.strokeStyle = '#aeb9c4'; ctx.lineWidth = 1; rr(ctx, x, y, w, h, 10); ctx.fill(); ctx.stroke();
+  ctx.fillStyle = '#26323d'; ctx.font = `bold 14px ${FONT}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('十字套准标记特写（示意放大）', x + w / 2, y + 18);
+  const cx = x + w / 2, cy = y + 126, R = 92, k = 30;
+  ctx.save(); ctx.beginPath(); ctx.arc(cx, cy, R, 0, 7); ctx.clip(); ctx.fillStyle = '#fbfaf5'; ctx.fillRect(cx - R, cy - R, 2 * R, 2 * R);
+  ctx.strokeStyle = 'rgba(0,0,0,.08)'; ctx.lineWidth = 1; for (let i = -3; i <= 3; i++) { ctx.beginPath(); ctx.moveTo(cx + i * k, cy - R); ctx.lineTo(cx + i * k, cy + R); ctx.moveTo(cx - R, cy + i * k); ctx.lineTo(cx + R, cy + i * k); ctx.stroke(); }
+  const cross = (ox, oy, col, al) => { ctx.globalAlpha = a * al; ctx.strokeStyle = col; ctx.lineWidth = 0.6 * k; ctx.lineCap = 'butt'; ctx.beginPath(); ctx.moveTo(cx + ox - 2.6 * k, cy + oy); ctx.lineTo(cx + ox + 2.6 * k, cy + oy); ctx.moveTo(cx + ox, cy + oy - 2.6 * k); ctx.lineTo(cx + ox, cy + oy + 2.6 * k); ctx.stroke(); };
+  cross(0, 0, INK[0], 0.85); cross(dv.m * 0.8 * k, dv.m * 0.6 * k, INK[1], 0.8);
+  ctx.globalAlpha = a; ctx.fillStyle = 'rgba(120,20,10,.75)';                          // 多次重复的示意离散（第 2 色十字中心）
+  for (let i = 0; i < 14; i++) {
+    const g1 = (hash2(i, 1) + hash2(i, 2) + hash2(i, 3) - 1.5) * 1.4, g2 = (hash2(i, 4) + hash2(i, 5) + hash2(i, 6) - 1.5) * 1.4;
+    ctx.beginPath(); ctx.arc(cx + (dv.m * 0.8 + dv.sd * g1) * k, cy + (dv.m * 0.6 + dv.sd * g2) * k, 2.6, 0, 7); ctx.fill();
+  }
+  ctx.restore();
+  ctx.strokeStyle = '#6b7a89'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.arc(cx, cy, R, 0, 7); ctx.stroke();
+  ctx.textAlign = 'left'; ctx.font = `12px ${FONT}`;
+  ctx.fillStyle = INK[0]; ctx.fillText('■ 第 1 色', x + 14, y + 236); ctx.fillStyle = INK[1]; ctx.fillText('■ 第 2 色', x + 84, y + 236); ctx.fillStyle = 'rgba(120,20,10,.85)'; ctx.fillText('● 重复离散', x + 154, y + 236);
+  ctx.fillStyle = '#51606f'; ctx.fillText(`示意偏差 ≈ ${dv.m.toFixed(2)} ± ${dv.sd.toFixed(2)} mm`, x + 14, y + 258);
+  ctx.fillText(UI.g === 'G0' ? 'G0 纯手工：离散度示意得稍大' : 'G1 与 G2 示意值相同，不预设优劣', x + 14, y + 278);
+  ctx.fillStyle = '#a3301f'; ctx.font = `bold 12px ${FONT}`; ctx.fillText('以对照实验数据为准', x + 14, y + 300); ctx.restore();
+}
+
+/* ---- 总绘制 ---- */
+function drawOverlay(ctx, W, H, time) {
+  ctx.clearRect(0, 0, W, H);
+  const fsz = Math.max(16, Math.min(26, W / 58));
+  /* 标签 */
+  ctx.textBaseline = 'middle';
+  const st = STEPS[TL.idx], hl = new Set(st.hl());
+  const stepLabels = [];
+  if (UI.labels) for (const L of LABELS) {
+    if (!partVisible(L.part) || (L.only && L.only !== UI.g)) continue;
+    if (L.part === 'brush' || L.part === 'baren') { /* 工具始终可见 */ }
+    if (L.part === 'weight' && UI.g !== 'G2') continue; if (L.part === 'spring1' && UI.g !== 'G1') continue;
+    if (L.part === 'block2' && S.blk[1].pos.x === BLK_HOME.x && false) continue;
+    const s = toScreen(L.a(), W, H); if (!s.ok || s.x < -50 || s.x > W + 50 || s.y < -50 || s.y > H + 50) continue; stepLabels.push([L, s]);
+  }
+  /* 标签较密时（锚点平均间距小），只保留主要部件与当前高亮部件的标签；勾选“显示全部标签”可强制全部显示 */
+  if (!UI.allLabels && stepLabels.length > 1) {
+    let sum = 0; for (const [, s] of stepLabels) { let d = 1e9; for (const [, q] of stepLabels) if (q !== s) d = Math.min(d, Math.hypot(q.x - s.x, q.y - s.y)); sum += d; }
+    if (sum / stepLabels.length < 150 || stepLabels.length > 11) for (let i = stepLabels.length - 1; i >= 0; i--) { const L = stepLabels[i][0]; if (L.minor && !hl.has(L.part)) stepLabels.splice(i, 1); }
+  }
+  const pr = $('panel').getBoundingClientRect(), placed = [[pr.left - 4, pr.top - 4, pr.width + 8, pr.height + 8], [W - 560, 8, 560, 40]];
+  if (S.final > 0.01) placed.push([W - 290, 46, 290, 420], [W / 2 - 320, 44, 640, 46]);
+  if (S.meas >= 0) placed.push([W - 340, 44, 340, 345]);
+  if (S.gauge > 0.01) placed.push([W - 160, H - 340, 160, 270]);
+  const hit = (r) => placed.some(q => r[0] < q[0] + q[2] && r[0] + r[2] > q[0] && r[1] < q[1] + q[3] && r[1] + r[3] > q[1]);
+  stepLabels.sort((p, q) => (hl.has(q[0].part) | 0) + (q[0].hot | 0) - (hl.has(p[0].part) | 0) - (p[0].hot | 0));
+  for (const [L, s] of stepLabels) {
+    const hot = hl.has(L.part); ctx.font = `${L.hot || hot ? 'bold ' : ''}13px ${FONT}`; const tw = ctx.measureText(L.text).width + 14, th = 23;
+    let lx, ly, rect = null, left = L.dx < 0;
+    search: for (const side of [1, -1]) for (const dy of [0, 26, -26, 52, -52, 78, -78, 104, -104]) {
+      const dx = L.dx * side, yy = s.y + L.dy + dy; let x0 = dx < 0 ? s.x + dx - tw : s.x + dx; x0 = Math.max(6, Math.min(W - tw - 6, x0));
+      const r = [x0, yy - th / 2, tw, th];
+      if (!hit(r) && yy > 14 && yy < H - 80) { rect = r; ly = yy; left = dx < 0; lx = left ? x0 + tw : x0; break search; }
+    }
+    if (!rect) continue;                                   // 实在放不下就不画（避免遮挡）
+    placed.push(rect);
+    ctx.strokeStyle = hot ? '#e8892a' : '#7e8d9b'; ctx.lineWidth = hot ? 1.8 : 1; ctx.beginPath(); ctx.moveTo(s.x, s.y); ctx.lineTo(rect[0] + (left ? tw : 0), ly); ctx.stroke();
+    ctx.fillStyle = hot ? '#e8892a' : '#5b6b7a'; ctx.beginPath(); ctx.arc(s.x, s.y, 3, 0, 7); ctx.fill();
+    bubble(ctx, L.text, lx, ly, { bold: L.hot || hot, border: hot ? '#e8892a' : (L.hot ? '#2f6fb3' : '#aeb9c4'), bw: hot || L.hot ? 1.8 : 1, align: left ? 'right' : 'left', color: L.hot ? '#1d5a96' : '#26323d' });
+  }
+  /* 力箭头标签 */
+  if (S.t1.arrow > 0.4 && S.t1.K) {
+    const s = toScreen(S.t1.K.clone().addScaledVector(S.t1.dir || V3(0, 0, 1), 34), W, H);
+    const txt = (useT1()) ? '拉力处于 [Fmin, Fmax] 窗口内' : '人工拉力：大小 / 方向不可控';
+    if (s.ok) bubble(ctx, txt, s.x + 30, s.y - 30, { bold: true, color: useT1() ? '#b8431d' : '#a02a1b', border: '#e8562a', bw: 1.8, size: 14 });
+  }
+  if (S.t2.arrow > 0.5 && useT2()) { const s = toScreen(V3(0, PAPER_Y + 48 + wy('T2'), t2Cz), W, H); if (s.ok) bubble(ctx, '向下的法向力 N（小弹簧限定）', s.x + 40, s.y - 36, { bold: true, color: '#17588f', border: '#1f78d1', bw: 1.8, size: 14 }); }
+  if (S.hand.vis && S.hand.press > 0.5 && S.hand.target === 'press') { const s = toScreen(V3(0, PAPER_Y + 40 + wy('paper'), t2Cz), W, H); if (s.ok) bubble(ctx, '人工按压：压力不可控', s.x + 40, s.y - 36, { bold: true, color: '#a02a1b', border: '#e8562a', bw: 1.8, size: 14 }); }
+  drawGauge(ctx, W, H, time); drawMeasure(ctx, W, H); drawFinal(ctx, W, H);
+  /* 字幕 */
+  const cap = st.cap(); ctx.font = `bold ${fsz}px ${FONT}`; const lines = wrapText(ctx, cap, Math.min(W - 40, 1100)), lh = fsz * 1.45;
+  const tw = Math.max(...lines.map(l => ctx.measureText(l).width)) + 36, th = lines.length * lh + 18, cx = W / 2 - tw / 2, cyy = H - th - 20;
+  ctx.fillStyle = 'rgba(28,38,50,.86)'; rr(ctx, cx, cyy, tw, th, 12); ctx.fill();
+  ctx.fillStyle = '#fff'; ctx.textAlign = 'center'; lines.forEach((l, i) => ctx.fillText(l, W / 2, cyy + 9 + lh * (i + 0.5)));
+  /* 免责声明（固定角落） */
+  ctx.font = `bold 13px ${FONT}`; const dw = ctx.measureText(CONFIG.disclaimer).width + 18;
+  ctx.fillStyle = 'rgba(255,255,255,.9)'; ctx.strokeStyle = '#c0392b'; ctx.lineWidth = 1; rr(ctx, W - dw - 12, 12, dw, 26, 13); ctx.fill(); ctx.stroke();
+  ctx.fillStyle = '#b03a2e'; ctx.textAlign = 'left'; ctx.fillText(CONFIG.disclaimer, W - dw - 3, 25.5);
+  /* 相机闪光 */
+  if (S.cam.flash > 0.01) { ctx.fillStyle = `rgba(255,255,255,${0.85 * S.cam.flash})`; ctx.fillRect(0, 0, W, H); }
+}
+
+/* =====================================================================
+ * 界面控件 / 主循环 / 录制
+ * ===================================================================== */
+const $ = id => document.getElementById(id);
+function syncPlayBtn() { const b = $('bPlay'); b.textContent = TL.playing ? '⏸ 暂停' : (TL.idx === STEPS.length - 1 && TL.u >= 1 ? '▶ 重播' : '▶ 播放'); b.classList.toggle('on', TL.playing); }
+function reseek() { seek(TL.idx, TL.u); }
+function gotoStep(i) { seek(i, 0); onStepEnter(); syncPlayBtn(); }
+$('bPlay').onclick = () => { if (rec.on) return; if (!TL.playing && TL.idx === STEPS.length - 1 && TL.u >= 1) { gotoStep(0); } TL.playing = !TL.playing; syncPlayBtn(); };
+$('bPrev').onclick = () => { if (!rec.on) gotoStep(TL.u > 0.15 ? TL.idx : TL.idx - 1); };
+$('bNext').onclick = () => { if (!rec.on) gotoStep(TL.idx + 1); };
+$('bRestart').onclick = () => { if (rec.on) return; gotoStep(0); TL.playing = true; syncPlayBtn(); };
+document.querySelectorAll('.spd').forEach(b => b.onclick = () => { TL.speed = +b.dataset.v; document.querySelectorAll('.spd').forEach(x => x.classList.toggle('on', x === b)); });
+let dragging = false;
+$('seek').addEventListener('pointerdown', () => dragging = true); window.addEventListener('pointerup', () => dragging = false);
+$('seek').oninput = e => {
+  if (rec.on) return; let t = (+e.target.value / 1000) * totalDur(), i = 0; while (i < STEPS.length - 1 && t > STEPS[i].dur) { t -= STEPS[i].dur; i++; }
+  seek(i, Math.min(1, t / STEPS[i].dur)); onStepEnter();
+};
+function syncModeUI() {
+  const g0 = UI.g === 'G0'; $('cT1').disabled = $('cT2').disabled = g0;
+  $('cT1').parentElement.classList.toggle('dis', g0); $('cT2').parentElement.classList.toggle('dis', g0);
+}
+$('cT1').onchange = e => { UI.t1 = e.target.checked; reseek(); };
+$('cT2').onchange = e => { UI.t2 = e.target.checked; reseek(); };
+document.querySelectorAll('input[name=g]').forEach(r => r.onchange = e => { UI.g = e.target.value; syncModeUI(); reseek(); });
+$('cExp').onchange = e => { UI.exploded = e.target.checked; if (!autoViewSet) goView(UI.exploded ? 'expl' : 'iso', 1.0); };
+$('cLab').onchange = e => UI.labels = e.target.checked;
+$('cAll').onchange = e => UI.allLabels = e.target.checked;
+$('cAuto').onchange = e => { UI.auto = e.target.checked; if (!UI.auto && autoViewSet) { goView('iso'); autoViewSet = false; } };
+document.querySelectorAll('.view').forEach(b => b.onclick = () => { autoViewSet = false; goView(b.dataset.v); });
+$('tog').onclick = () => { const p = $('panel'); p.classList.toggle('min'); $('tog').textContent = p.classList.contains('min') ? '+' : '–'; };
+
+/* ---- 尺寸 ---- */
+let W = 0, H = 0, DPR = 1;
+function resize() {
+  W = window.innerWidth; H = window.innerHeight; DPR = Math.min(window.devicePixelRatio || 1, 2);
+  renderer.setPixelRatio(DPR); renderer.setSize(W, H, false);
+  ov.width = Math.round(W * DPR); ov.height = Math.round(H * DPR); camera.aspect = W / H; camera.updateProjectionMatrix();
+}
+window.addEventListener('resize', resize); resize();
+
+/* ---- 录制：WebGL 画面 + 叠加层合成到一张画布，再 captureStream → MediaRecorder(webm) ---- */
+const rec = { on: false, recorder: null, comp: null, cctx: null, chunks: [], prevSpeed: 1 };
+function startRec() {
+  if (!window.MediaRecorder || !HTMLCanvasElement.prototype.captureStream) { alert('当前浏览器不支持 MediaRecorder / captureStream，请使用最新版 Chrome 或 Edge。'); return; }
+  rec.comp = document.createElement('canvas'); rec.comp.width = ov.width; rec.comp.height = ov.height; rec.cctx = rec.comp.getContext('2d');
+  const stream = rec.comp.captureStream(30);
+  const mime = ['video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm'].find(m => MediaRecorder.isTypeSupported(m));
+  rec.recorder = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: 10e6 }); rec.chunks = [];
+  rec.recorder.ondataavailable = e => { if (e.data && e.data.size) rec.chunks.push(e.data); };
+  rec.recorder.onstop = async () => {
+    const blob = await fixWebmDuration(new Blob(rec.chunks, { type: 'video/webm' }), performance.now() - rec.t0), a = document.createElement('a');
+    a.href = URL.createObjectURL(blob); a.download = '木版水印辅助印台_概念演示.webm'; document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 20000); rec.blob = blob;
+  };
+  rec.prevSpeed = TL.speed; TL.speed = 1; autoViewSet = false; goView('iso', 0.01); gotoStep(0); TL.playing = true; syncPlayBtn();
+  rec.t0 = performance.now(); rec.on = true; $('bRec').textContent = '⏹ 停止录制（录制中…）'; $('bRec').classList.add('rec'); rec.recorder.start(500);
+  TL.onEnd = () => setTimeout(stopRec, 1200);
+}
+/* MediaRecorder 生成的 webm 不写时长，部分播放器 / PPT 无法拖动进度条。这里在 Segment/Info 中补写 Duration（毫秒）。 */
+async function fixWebmDuration(blob, ms) {
+  try {
+    const buf = new Uint8Array(await blob.arrayBuffer());
+    const vlen = x => { let n = 1, m = 0x80; while (n <= 8 && !(x & m)) { n++; m >>= 1; } return n; };
+    const id = p => { const n = vlen(buf[p]); let v = 0; for (let i = 0; i < n; i++) v = v * 256 + buf[p + i]; return { n, v }; };
+    const sz = p => { const n = vlen(buf[p]); let v = buf[p] & (0xff >> n); for (let i = 1; i < n; i++) v = v * 256 + buf[p + i]; return { n, v, unk: v === Math.pow(2, 7 * n) - 1 }; };
+    let e = id(0), es = sz(e.n), p = e.n + es.n + es.v;                       // 跳过 EBML 头
+    const sg = id(p); if (sg.v !== 0x18538067) return blob;
+    let q = p + sg.n + sz(p + sg.n).n;
+    while (q < buf.length) {
+      const c = id(q), cs = sz(q + c.n), d0 = q + c.n + cs.n, d1 = d0 + cs.v;
+      if (c.v === 0x1549A966) {                                               // Info
+        for (let r = d0; r < d1;) { const k = id(r), ks = sz(r + k.n); if (k.v === 0x4489) return blob; r += k.n + ks.n + ks.v; }
+        const dur = new Uint8Array(11); dur.set([0x44, 0x89, 0x88]); new DataView(dur.buffer).setFloat64(3, ms);
+        const size = new Uint8Array(8); size[0] = 0x01; let t = cs.v + 11; for (let i = 7; i >= 1; i--) { size[i] = t & 255; t = Math.floor(t / 256); }
+        return new Blob([buf.slice(0, q + c.n), size, buf.slice(d0, d1), dur, buf.slice(d1)], { type: 'video/webm' });
+      }
+      if (cs.unk) break; q = d1;
+    }
+  } catch (err) { console.warn('webm 时长补写失败', err); }
+  return blob;
+}
+function stopRec() {
+  if (!rec.on) return; rec.on = false; TL.onEnd = null; TL.speed = rec.prevSpeed;
+  try { rec.recorder.stop(); } catch (e) { } $('bRec').textContent = '⏺ 录制视频 (webm)'; $('bRec').classList.remove('rec');
+}
+$('bRec').onclick = () => rec.on ? stopRec() : startRec();
+
+/* ---- 主循环 ---- */
+function status() {
+  const st = STEPS[TL.idx], g = UI.g;
+  $('status').textContent = `第 ${TL.idx + 1} / ${STEPS.length} 步 · ${st.id}｜T1 ${useT1() ? '开' : '关'} · T2 ${useT2() ? '开' : '关'} · ${g === 'G0' ? 'G0 纯手工' : g === 'G1' ? 'G1 弹簧' : 'G2 重物+滑轮'}`;
+  if (!dragging) $('seek').value = Math.round(progress() * 1000);
+}
+let lastT = performance.now();
+function renderFrame(dt, time) {
+  tick(dt); updateExplode(dt); applyState(time); stepCamTween(dt); controls.update();
+  renderer.render(scene, camera);
+  octx.setTransform(DPR, 0, 0, DPR, 0, 0); drawOverlay(octx, W, H, time);
+  if (rec.on) { rec.cctx.drawImage(renderer.domElement, 0, 0, rec.comp.width, rec.comp.height); rec.cctx.drawImage(ov, 0, 0, rec.comp.width, rec.comp.height); }
+}
+function loop(now) {
+  const dt = Math.min(rec.on ? 0.25 : 0.05, (now - lastT) / 1000); lastT = now;   // 录制时按真实时间推进，保证视频时长正确
+  renderFrame(dt, now / 1000); status(); requestAnimationFrame(loop);
+}
+seek(0, 0); syncModeUI(); syncPlayBtn();
+
+/* ---- 调试 / 自检接口（Playwright 使用） ---- */
+window.__demo = {
+  STEPS, TL, UI, CONFIG, getS: () => S,
+  show(idx, u = 0, dt = 0.5) { TL.playing = false; seek(idx, u); onStepEnter(); renderFrame(0, 3 + idx + u); renderFrame(dt, 3 + idx + u); renderFrame(dt, 3 + idx + u); },
+  checks: () => { applyState(0); return runChecks(); },
+  setMode(g, t1, t2) { UI.g = g; UI.t1 = t1; UI.t2 = t2; reseek(); },
+  setExplode(v) { UI.exploded = v; for (let i = 0; i < 30; i++) updateExplode(0.2); },
+  view(name) { camTween = null; camera.position.copy(VIEWS[name].pos); controls.target.copy(VIEWS[name].tgt); camera.fov = VIEWS[name].fov || 35; camera.updateProjectionMatrix(); controls.update(); },
+  rec, startRec, stopRec,
+};
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>
