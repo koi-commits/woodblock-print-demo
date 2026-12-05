@@ -1,0 +1,583 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>印承千年 · 木版水印初学者覆纸辅助印台 · 3D 动画演示</title>
+<style>
+  :root{--ink:#2b2622;--muted:#7a7068;--accent:#b8322a;--panel:rgba(252,250,247,.93);--line:#ddd5cc}
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%;overflow:hidden;background:#efece7;color:var(--ink);
+    font-family:"PingFang SC","Microsoft YaHei","Noto Sans CJK SC","WenQuanYi Zen Hei",sans-serif}
+  #stage{position:fixed;inset:0}
+  #stage canvas{display:block}
+  #ov{position:fixed;inset:0;pointer-events:none}
+  #panel{position:fixed;left:12px;top:56px;width:276px;max-height:calc(100% - 200px);overflow:auto;background:var(--panel);
+    border:1px solid var(--line);border-radius:10px;padding:10px 12px;box-shadow:0 6px 22px rgba(60,40,20,.12);font-size:13px}
+  #panel h1{font-size:15px;margin:0 0 2px;color:var(--accent);letter-spacing:.08em}
+  #panel .sub{font-size:11px;color:var(--muted);margin-bottom:6px}
+  fieldset{border:0;border-top:1px solid var(--line);margin:8px 0 0;padding:6px 0 0}
+  legend{font-size:11px;color:var(--muted);padding-right:4px}
+  .row{display:flex;flex-wrap:wrap;gap:5px;align-items:center;margin:4px 0}
+  button{font:inherit;font-size:12px;border:1px solid var(--line);background:#fff;border-radius:6px;padding:3px 8px;cursor:pointer;color:var(--ink)}
+  button:hover{border-color:var(--accent)}
+  button.on{background:var(--accent);border-color:var(--accent);color:#fff}
+  button.rec{background:#7d1d17;color:#fff}
+  .st{min-width:34px}
+  label{display:inline-flex;gap:4px;align-items:center;cursor:pointer;font-size:12px}
+  input[type=range]{width:100%}
+  #info{position:fixed;right:12px;top:56px;width:236px;background:var(--panel);border:1px solid var(--line);border-radius:10px;
+    padding:8px 10px;font-size:12px;line-height:1.55;box-shadow:0 6px 22px rgba(60,40,20,.12)}
+  #info b{color:var(--accent)}
+  #info table{width:100%;border-collapse:collapse}
+  #info td{padding:0 2px}
+  #info td.v{text-align:right;font-variant-numeric:tabular-nums}
+  #load{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:#efece7;font-size:16px;color:var(--muted);z-index:9}
+  #panel.min .body{display:none}
+  #tog{float:right;padding:0 6px}
+</style>
+</head>
+<body>
+<div id="stage"></div>
+<canvas id="ov"></canvas>
+<div id="load">正在加载零件模型…</div>
+<div id="panel">
+  <h1>印承千年 <button id="tog" title="折叠">–</button></h1>
+  <div class="sub">木版水印初学者覆纸辅助印台 · 3D 动画演示</div>
+  <div class="body">
+  <div class="row"><button id="bPrev">⏮ 上一步</button><button id="bPlay" class="on">⏸ 暂停</button><button id="bNext">下一步 ⏭</button></div>
+  <input type="range" id="seek" min="0" max="10000" value="0">
+  <fieldset><legend>状态跳转</legend><div class="row" id="stateBtns"></div></fieldset>
+  <fieldset><legend>速度</legend><div class="row">
+    <button class="spd" data-v="0.5">0.5×</button><button class="spd on" data-v="1">1×</button><button class="spd" data-v="2">2×</button></div></fieldset>
+  <fieldset><legend>上位高度 h（可调限位螺钉）</legend><div class="row">
+    <button class="hb" data-h="4">h = 4</button><button class="hb on" data-h="6">h = 6</button><button class="hb" data-h="12">h = 12</button></div></fieldset>
+  <fieldset><legend>显示</legend><div class="row">
+    <button id="bExplode">爆炸视图</button><button id="bSection">剖切限载单元</button><button id="bLabels" class="on">标签</button></div>
+    <div class="row"><button id="bAO" class="on">SSAO</button><button id="bShadow" class="on">软阴影</button></div></fieldset>
+  <fieldset><legend>视角</legend><div class="row">
+    <button class="cam" data-c="overview">总览</button><button class="cam" data-c="side">侧视</button><button class="cam" data-c="unit">拉纸单元特写</button></div></fieldset>
+  <fieldset><legend>导出</legend><div class="row"><button id="bRec">● 录制 webm（S0→S8）</button></div>
+    <div id="recInfo" style="font-size:11px;color:var(--muted)"></div></fieldset>
+  </div>
+</div>
+<div id="info"></div>
+
+<script src="lib/three-bundle.min.js"></script>
+<script src="data/parts.js"></script>
+<script src="data/states.js"></script>
+<script src="data/glb_data.js"></script>
+<script>
+"use strict";
+const {OrbitControls, GLTFLoader, EffectComposer, RenderPass, SSAOPass, OutputPass, RoomEnvironment, BufferGeometryUtils} = TX;
+THREE.Object3D.DEFAULT_UP.set(0, 0, 1);
+const D = window.STATES, C = D.consts;
+const BANNER = "概念演示 · 渐进贴版、无拖影、落位重复性、限载安全性均为设计目标，待实验验证";
+const ORDER = ["S0","S2","S3","S4p","S4","S5","S6","S7","S8"];
+const SNAME = {S0:"S0",S2:"S2",S3:"S3",S4p:"S4'",S4:"S4",S5:"S5",S6:"S6",S7:"S7",S8:"S8"};
+const SEGN = {"S0-S2":["S0","S2"],"S2-S3":["S2","S3"],"S3-S4p":["S3","S4p"],"S4p-S4":["S4p","S4"],"S4-S5":["S4","S5"],"S5-S6":["S5","S6"],"S6-S7":["S6","S7"],"S7-S8":["S7","S8"]};
+const SUB = {
+ S0:"S0 准备：摆臂停在上位（钳口夹纸面 Z = 50 + h），钳口张开、张紧手柄放松；宣纸一端压在基准压条下，另一端斜搭在下钳唇硅胶垫上。",
+ "S0-S2":"扳回钳口偏心手柄：常闭压簧使上钳唇绕 Ø3 铰销压下，夹住纸端；手柄由弹簧柱塞定位在闭合位。",
+ S2:"S2 钳口闭合：纸端在钳口内夹持约 9 mm，自由段仍略有松弛（上拱）。",
+ "S2-S3":"转动张紧手柄（偏心距 4）：拉杆先带动滑座沿 Ø6 光轴移动 u_c 吃掉松弛，纸拉直后弹簧继续压缩 x —— u_in = u_c + x；手柄越过 180° 死点后靠止挡自锁。",
+ S3:"S3 张紧：纸成为从基准边 Z = 50 到钳口的斜直线；弹簧附加压缩 x ≈ 7 mm（≥ 1），拉力 F ≤ F_pre + k·s，手柄多转也不会继续加力。",
+ "S3-S4p":"受控落版：压下摆臂把手，旋转阻尼器限制下降速度；钳口沿以枢轴为圆心、R ≈ 75 的圆弧下降（不是纯竖直移动）。",
+ S4p:"S4′ 中间位（钳口 Z = 52）：h < qD²/(2F) 时纸从基准端开始局部贴版，贴合区向钳口推进；滑座在限载弹簧作用下随动，保持张力。",
+ "S4p-S4":"继续下落，摆臂侧板落在下限位柱上，磁铁吸住摆臂 —— 落位由硬止挡决定（落位重复性为设计目标）。",
+ S4:"S4 下位：钳口夹纸面 Z = 50，纸平贴木版。",
+ "S4-S5":"反转张紧手柄：弹簧先伸长回到预压，再由拉杆把滑座推回前止挡，纸张卸力。",
+ S5:"S5 放松：拉力卸除，滑座回到名义位置，钳口附近的纸留有少量松弛。",
+ "S5-S6":"扳开钳口手柄：偏心轮压下上钳唇尾部，钳口张开约 18°，越过死点自锁；纸恢复平铺。",
+ S6:"S6 钳口张开：纸只由基准压条固定，平铺在木版上。",
+ "S6-S7":"人工擦印：用棕擦（示意道具）在纸背往复擦压，版面图案转印到纸上。",
+ S7:"S7 擦印：钳口张开、摆臂在下位，纸不受夹持 —— 擦印时纸不被拖拽（无拖影为设计目标）。",
+ "S7-S8":"揭纸：捏起纸中部把纸尾从钳口中抽出，再从自由端揭起；松开磁吸，扭簧使摆臂回到上位。",
+ S8:"S8 揭纸完成：摆臂回到上位、钳口张开，可放入下一张纸。"
+};
+
+// =================================================================== 渲染器与场景
+const stage = document.getElementById("stage");
+const renderer = new THREE.WebGLRenderer({antialias:true, preserveDrawingBuffer:true});
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.setSize(innerWidth, innerHeight);
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.0;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.localClippingEnabled = true;
+stage.appendChild(renderer.domElement);
+const scene = new THREE.Scene();
+const BG = new THREE.Color(0xefece7);
+scene.background = BG;
+scene.fog = new THREE.Fog(0xefece7, 1600, 3200);
+const pmrem = new THREE.PMREMGenerator(renderer);
+scene.environment = pmrem.fromScene(new RoomEnvironment(renderer), 0.04).texture;
+scene.environmentIntensity = 0.75;
+
+const camera = new THREE.PerspectiveCamera(32, innerWidth / innerHeight, 5, 6000);
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true; controls.dampingFactor = 0.08;
+
+// 灯光：主光（软阴影）+ 补光 + 轮廓光 + 半球光
+const hemi = new THREE.HemisphereLight(0xfffaf2, 0xd8cfc4, 0.45); scene.add(hemi);
+const key = new THREE.DirectionalLight(0xfff4e6, 2.2);
+key.position.set(520, -160, 620); key.target.position.set(190, 225, 40);
+key.castShadow = true; key.shadow.mapSize.set(2048, 2048); key.shadow.radius = 5; key.shadow.blurSamples = 16;
+key.shadow.bias = -0.0004; key.shadow.normalBias = 0.6;
+Object.assign(key.shadow.camera, {left:-330, right:330, top:330, bottom:-330, near:100, far:1600});
+scene.add(key, key.target);
+const fill = new THREE.DirectionalLight(0xe8f0ff, 0.55); fill.position.set(-300, 500, 300); scene.add(fill);
+const rim = new THREE.DirectionalLight(0xffffff, 0.6); rim.position.set(-200, -400, 200); scene.add(rim);
+// 无缝背景：大地面接收阴影
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(6000, 6000), new THREE.MeshStandardMaterial({color:0xece8e2, roughness:0.95}));
+ground.position.set(175, 225, -25.05); ground.receiveShadow = true; scene.add(ground);
+
+// =================================================================== 程序化纹理
+function canvasTex(w, h, draw, srgb=true) {
+  const c = document.createElement("canvas"); c.width = w; c.height = h;
+  draw(c.getContext("2d"), w, h);
+  const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8;
+  if (srgb) t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+function rng(seed){ let s = seed>>>0; return ()=>((s = (s*1664525 + 1013904223)>>>0) / 4294967296); }
+function woodTex(base, dark, light, seed, lines, wav) {
+  return canvasTex(1024, 1024, (g, w, h) => {
+    const r = rng(seed);
+    g.fillStyle = base; g.fillRect(0, 0, w, h);
+    for (let i = 0; i < lines; i++) {
+      const y0 = r() * h, amp = 4 + r() * wav, f = 0.002 + r() * 0.006, ph = r() * 6.28;
+      g.strokeStyle = (r() < 0.55 ? dark : light); g.globalAlpha = 0.08 + r() * 0.22; g.lineWidth = 0.6 + r() * 2.6;
+      g.beginPath();
+      for (let x = -10; x <= w + 10; x += 8) {
+        const y = y0 + amp * Math.sin(x * f + ph) + 3 * Math.sin(x * f * 3.7 + ph * 2);
+        x === -10 ? g.moveTo(x, y) : g.lineTo(x, y);
+      }
+      g.stroke();
+    }
+    g.globalAlpha = 0.05;
+    for (let i = 0; i < 6000; i++) { g.fillStyle = r() < .5 ? dark : light; g.fillRect(r() * w, r() * h, 2 + r() * 10, 0.6); }
+    g.globalAlpha = 1;
+  });
+}
+function noiseTex(seed, lo, hi) {
+  return canvasTex(256, 256, (g, w, h) => {
+    const r = rng(seed), im = g.createImageData(w, h);
+    for (let i = 0; i < w * h; i++) { const v = lo + (hi - lo) * r(); im.data[4*i] = im.data[4*i+1] = im.data[4*i+2] = v; im.data[4*i+3] = 255; }
+    g.putImageData(im, 0, 0);
+  }, false);
+}
+const paperTex = canvasTex(512, 512, (g, w, h) => {
+  const r = rng(7); g.fillStyle = "#f6f0e2"; g.fillRect(0, 0, w, h);
+  for (let i = 0; i < 2600; i++) { g.strokeStyle = r() < .5 ? "rgba(190,170,140,.18)" : "rgba(255,255,255,.35)";
+    g.lineWidth = .5; g.beginPath(); const x = r()*w, y = r()*h, a = r()*6.28, L = 4 + r()*18;
+    g.moveTo(x, y); g.quadraticCurveTo(x + L*.5*Math.cos(a+.5), y + L*.5*Math.sin(a+.5), x + L*Math.cos(a), y + L*Math.sin(a)); g.stroke(); }
+});
+// 印迹：与木版浮雕相同的图形（纸坐标：u = s/200, v = (y-125)/200；平铺时 x = 55 + s）
+const inkTex = canvasTex(1024, 1024, (g, w, h) => {
+  g.clearRect(0, 0, w, h);
+  const X = s => (s - 55) / 200 * w, Y = y => (1 - (y - 125) / 200) * h;
+  g.fillStyle = "rgba(38,52,78,0.92)";
+  const fr = (x0,x1,y0,y1) => { g.fillRect(X(x0), Y(y1), X(x1)-X(x0), Y(y0)-Y(y1)); };
+  fr(80,200,165,167.5); fr(80,200,282.5,285); fr(80,82.5,165,285); fr(197.5,200,165,285);
+  const M = [[197.5,167.5],[197.5,282.5],[176,282.5],[150,266],[163,250],[128,224],[148,207],[137,192],[160,178],[168,167.5]];
+  g.beginPath(); M.forEach(([x,y],i)=> i? g.lineTo(X(x),Y(y)) : g.moveTo(X(x),Y(y))); g.closePath(); g.fill();
+  g.fillStyle = "rgba(176,46,36,0.9)"; g.beginPath(); g.arc(X(104), Y(205), 11/200*w, 0, 6.29); g.fill();
+  g.fillStyle = "rgba(38,52,78,0.8)";
+  [[116,228,270],[124,238,280],[132,226,262]].forEach(([xc,a,b]) => fr(xc-.9, xc+.9, a, b));
+});
+
+// =================================================================== 材质（PBR）
+const MAT = {
+  walnut: new THREE.MeshPhysicalMaterial({map: woodTex("#5b3b26","#2e1c10","#7a5338",11,420,10), roughness:0.52, clearcoat:0.35, clearcoatRoughness:0.45}),
+  pear:   new THREE.MeshPhysicalMaterial({map: woodTex("#c49a72","#9a6f4b","#dcb994",23,520,6), roughness:0.6, clearcoat:0.1}),
+  alu_dark: new THREE.MeshPhysicalMaterial({color:0x4a4d52, metalness:0.82, roughness:0.46, roughnessMap: noiseTex(3,170,235)}),
+  alu_champ: new THREE.MeshPhysicalMaterial({color:0xcbb38c, metalness:0.82, roughness:0.4, roughnessMap: noiseTex(5,160,225)}),
+  steel: new THREE.MeshPhysicalMaterial({color:0xdadde0, metalness:1.0, roughness:0.14}),
+  petg: new THREE.MeshPhysicalMaterial({color:0x9d958b, metalness:0.0, roughness:0.62, sheen:0.25, sheenColor:new THREE.Color(0xffffff)}),
+  silicone: new THREE.MeshPhysicalMaterial({color:0xdfe2e3, metalness:0, roughness:0.42, transmission:0.45, thickness:2, ior:1.41, transparent:true, opacity:0.92}),
+  cinnabar: new THREE.MeshPhysicalMaterial({color:0xb8322a, metalness:0.45, roughness:0.36, clearcoat:0.4, clearcoatRoughness:0.3}),
+  rubber: new THREE.MeshStandardMaterial({color:0x1d1c1b, roughness:0.92}),
+  magnet: new THREE.MeshPhysicalMaterial({color:0xb7bbc0, metalness:1.0, roughness:0.25}),
+  paper: new THREE.MeshPhysicalMaterial({map:paperTex, color:0xffffff, roughness:0.88, sheen:0.4, sheenRoughness:0.8, sheenColor:new THREE.Color(0xfff6e6),
+           transmission:0.18, thickness:0.1, side:THREE.DoubleSide, transparent:true, opacity:0.97}),
+};
+const SECTION_MAT = new THREE.MeshBasicMaterial({color:0xd9583f, side:THREE.BackSide});
+const clipPlane = new THREE.Plane(new THREE.Vector3(0, -1, 0), C.unit[0]);
+
+// =================================================================== 加载 GLB（内嵌 base64 副本，file:// 可用）
+const loader = new GLTFLoader();
+const P_BY = {}; const partList = [];
+const yupToZup = new THREE.Matrix4().makeRotationX(Math.PI / 2).premultiply(new THREE.Matrix4().makeScale(1000, 1000, 1000));
+function b64ToBuf(b64){ const bin = atob(b64), n = bin.length, u = new Uint8Array(n); for (let i=0;i<n;i++) u[i]=bin.charCodeAt(i); return u.buffer; }
+function boxUV(geo, scale) {
+  const p = geo.attributes.position, n = geo.attributes.normal, uv = new Float32Array(p.count * 2);
+  for (let i = 0; i < p.count; i++) {
+    const ax = Math.abs(n.getX(i)), ay = Math.abs(n.getY(i)), az = Math.abs(n.getZ(i));
+    let u, v;
+    if (az >= ax && az >= ay) { u = p.getY(i); v = p.getX(i); }
+    else if (ay >= ax) { u = p.getX(i); v = p.getZ(i) * 3; }
+    else { u = p.getY(i); v = p.getZ(i) * 3; }
+    uv[2*i] = u / scale; uv[2*i+1] = v / scale;
+  }
+  geo.setAttribute("uv", new THREE.BufferAttribute(uv, 2));
+}
+function parseGLB(name) {
+  return new Promise((res, rej) => loader.parse(b64ToBuf(GLB_DATA[name]), "", g => {
+    g.scene.updateMatrixWorld(true);
+    const geos = [];
+    g.scene.traverse(o => { if (o.isMesh) { const ge = o.geometry.clone(); ge.applyMatrix4(o.matrixWorld); ge.deleteAttribute("uv");
+      for (const k of Object.keys(ge.attributes)) if (!["position","normal"].includes(k)) ge.deleteAttribute(k); geos.push(ge.index ? ge.toNonIndexed() : ge); } });
+    const geo = BufferGeometryUtils.mergeGeometries(geos, false);
+    geo.applyMatrix4(yupToZup);
+    res(geo);
+  }, rej));
+}
+async function loadAll() {
+  for (const m of PARTS) {
+    const geo = await parseGLB(m.name);
+    if (m.mat === "walnut" || m.mat === "pear") boxUV(geo, m.mat === "walnut" ? 260 : 150);
+    else if (m.mat.startsWith("alu")) boxUV(geo, 60);
+    const mesh = new THREE.Mesh(geo, MAT[m.mat]);
+    mesh.castShadow = m.name !== "base_plate" || true; mesh.receiveShadow = true;
+    const holder = new THREE.Group(); holder.matrixAutoUpdate = false; holder.add(mesh); holder.name = m.name;
+    scene.add(holder);
+    const rec = {meta:m, holder, mesh, cap:null};
+    P_BY[m.name] = rec; partList.push(rec);
+  }
+}
+
+// =================================================================== 纸张（剖面 → 曲面，网页每帧重建）
+const NPAP = D.runs["6"].keyframes.S0.paper.length;
+function makeRibbon(mat, offset) {
+  const g = new THREE.BufferGeometry(), pos = new Float32Array(NPAP * 2 * 3), uv = new Float32Array(NPAP * 2 * 2), idx = [];
+  for (let i = 0; i < NPAP; i++) { uv[4*i] = i/(NPAP-1); uv[4*i+1] = 0; uv[4*i+2] = i/(NPAP-1); uv[4*i+3] = 1;
+    if (i < NPAP-1) idx.push(2*i, 2*i+2, 2*i+1, 2*i+1, 2*i+2, 2*i+3); }
+  g.setAttribute("position", new THREE.BufferAttribute(pos, 3)); g.setAttribute("uv", new THREE.BufferAttribute(uv, 2)); g.setIndex(idx);
+  const m = new THREE.Mesh(g, mat); m.castShadow = true; m.receiveShadow = true; m.userData.offset = offset; scene.add(m); return m;
+}
+const paper = makeRibbon(MAT.paper, 0.06);
+const inkMat = new THREE.MeshBasicMaterial({map:inkTex, transparent:true, opacity:0, depthWrite:false, side:THREE.DoubleSide,
+  polygonOffset:true, polygonOffsetFactor:-2, polygonOffsetUnits:-2});
+const ink = makeRibbon(inkMat, 0.075); ink.castShadow = false;
+function setPaper(mesh, prof) {
+  const pos = mesh.geometry.attributes.position, off = mesh.userData.offset, [y0, y1] = C.paper_y;
+  for (let i = 0; i < NPAP; i++) {
+    const a = prof[Math.max(0,i-1)], b = prof[Math.min(NPAP-1,i+1)];
+    let tx = b[0]-a[0], tz = b[1]-a[1]; const L = Math.hypot(tx,tz) || 1; tx/=L; tz/=L;
+    let nx = -tz, nz = tx; if (nz < 0) { nx = -nx; nz = -nz; }
+    const x = prof[i][0] + nx*off, z = prof[i][1] + nz*off;
+    pos.setXYZ(2*i, x, y0, z); pos.setXYZ(2*i+1, x, y1, z);
+  }
+  pos.needsUpdate = true; mesh.geometry.computeVertexNormals(); mesh.geometry.computeBoundingSphere();
+}
+
+// 棕擦（示意道具，不属于产品，不参与 CAD）
+const baren = new THREE.Group();
+{ const pad = new THREE.Mesh(new THREE.CylinderGeometry(42, 44, 9, 64), new THREE.MeshPhysicalMaterial({color:0x8a6a45, roughness:0.85, sheen:0.5}));
+  pad.rotation.x = Math.PI/2; pad.position.z = 4.5; pad.castShadow = true;
+  const knot = new THREE.Mesh(new THREE.TorusGeometry(16, 5, 16, 48), new THREE.MeshPhysicalMaterial({color:0x6e5235, roughness:0.8}));
+  knot.position.z = 13; knot.castShadow = true; baren.add(pad, knot); baren.visible = false; scene.add(baren); }
+
+// 钳口圆弧轨迹（侧视显示）
+const arcLine = new THREE.Line(new THREE.BufferGeometry().setFromPoints(C.arc.map(([x,z]) => new THREE.Vector3(x, 118, z))),
+  new THREE.LineBasicMaterial({color:0xb8322a, depthTest:false}));
+arcLine.renderOrder = 10; arcLine.visible = false; scene.add(arcLine);
+const pMark = new THREE.Mesh(new THREE.SphereGeometry(1.1, 16, 12), new THREE.MeshBasicMaterial({color:0xb8322a, depthTest:false}));
+pMark.renderOrder = 11; pMark.visible = false; scene.add(pMark);
+
+// =================================================================== 运动学 → 变换（与 kinematics.group_matrices 一致）
+const DEG = Math.PI/180;
+function Ry(a, cx, cz){ const c=Math.cos(a*DEG), s=Math.sin(a*DEG);
+  return new THREE.Matrix4().set(c,0,s, cx-(c*cx+s*cz), 0,1,0,0, -s,0,c, cz-(-s*cx+c*cz), 0,0,0,1); }
+function Rz(a, cx, cy){ const c=Math.cos(a*DEG), s=Math.sin(a*DEG);
+  return new THREE.Matrix4().set(c,-s,0, cx-(c*cx-s*cy), s,c,0, cy-(s*cx+c*cy), 0,0,1,0, 0,0,0,1); }
+function Tm(x=0,y=0,z=0){ return new THREE.Matrix4().makeTranslation(x,y,z); }
+const CS0 = D.runs["6"].keyframes.S2.cs;   // 闭合状态压簧端点 = GLB 设计姿态
+function groupMats(s, run) {
+  const arm = Ry(s.delta, C.pivot[0], C.pivot[1]);
+  const slide = arm.clone().multiply(Tm(s.d));
+  const M = {ground:new THREE.Matrix4(), arm, slide,
+    lip: slide.clone().multiply(Ry(s.alpha, C.hinge[0], C.hinge[1])),
+    jawcam: slide.clone().multiply(Ry(s.thj, C.jawcam[0], C.jawcam[1])),
+    tenscam: arm.clone().multiply(Rz(-s.tht, C.tens[0], C.tens[1])),
+    rod: arm.clone().multiply(Tm(s.uin)),
+    jball: slide.clone().multiply(Tm(0, s.jball ? 0 : 1.02, 0)),
+    tball: arm.clone().multiply(Tm(0, 0, s.tball ? 0 : -1.02)),
+    stop: Tm(0, 0, run.screw_top - C.design_screw_top)};
+  // 限载压簧：滑座坐标内，以端盖内面 X=312 为不动端沿 X 缩放
+  const k = (C.spring_design_len - s.x) / C.spring_design_len, xr = C.spring_rear;
+  M.mspring = slide.clone().multiply(new THREE.Matrix4().set(k,0,0,xr*(1-k), 0,1,0,0, 0,0,1,0, 0,0,0,1));
+  // 钳口压簧：把设计端点 a0→a1 仿射映射到当前端点 b0→b1
+  const a0 = new THREE.Vector3(...CS0[0]), a1 = new THREE.Vector3(...CS0[1]);
+  const b0 = new THREE.Vector3(...s.cs[0]), b1 = new THREE.Vector3(...s.cs[1]);
+  const L0 = a1.z - a0.z, v = b1.clone().sub(b0), ang = Math.atan2(v.x, v.z);
+  const A = Tm(b0.x, b0.y, b0.z).multiply(Ry(ang/DEG, 0, 0)).multiply(new THREE.Matrix4().makeScale(1,1,v.length()/L0)).multiply(Tm(-a0.x,-a0.y,-a0.z));
+  M.cspring = slide.clone().multiply(A);
+  return M;
+}
+
+// =================================================================== 时间轴
+let H = "6", RUN = D.runs[H];
+let TL = [];          // {kind:'hold'|'seg', key, t0, dur, seg?}
+let TOTAL = 0;
+function buildTimeline() {
+  RUN = D.runs[H]; TL = []; let t = 0;
+  const segBy = {}; RUN.segments.forEach(s => segBy[s.name] = s);
+  ORDER.forEach((k, i) => {
+    TL.push({kind:"hold", key:k, t0:t, dur:C.hold}); t += C.hold;
+    if (i < ORDER.length - 1) { const nm = `${k}-${ORDER[i+1]}`; const sg = segBy[nm]; TL.push({kind:"seg", key:nm, t0:t, dur:sg.dur, seg:sg}); t += sg.dur; }
+  });
+  TL.push({kind:"hold", key:"S8", t0:t, dur:1.2}); t += 1.2;
+  TOTAL = t;
+}
+const SCAL = ["delta","d","thj","tht","uin","x","alpha","Px","Pz","F"];
+function lerpSample(a, b, f) {
+  const s = {}; SCAL.forEach(k => s[k] = a[k] + (b[k] - a[k]) * f);
+  s.jball = f < 0.5 ? a.jball : b.jball; s.tball = f < 0.5 ? a.tball : b.tball;
+  s.cs = [0,1].map(i => a.cs[i].map((v, j) => v + (b.cs[i][j] - v) * f));
+  s.paper = a.paper.map((p, i) => [p[0] + (b.paper[i][0] - p[0]) * f, p[1] + (b.paper[i][1] - p[1]) * f]);
+  if (a.baren || b.baren) { const A = a.baren || b.baren, B = b.baren || a.baren; s.baren = A.map((v, j) => v + (B[j] - v) * f); }
+  return s;
+}
+function sampleAt(t) {
+  t = Math.max(0, Math.min(TOTAL - 1e-6, t));
+  let e = TL[TL.length - 1]; for (const x of TL) if (t >= x.t0 && t < x.t0 + x.dur) { e = x; break; }
+  if (e.kind === "hold") return {s: RUN.keyframes[e.key], e, u: 0};
+  const sm = e.seg.samples, n = sm.length - 1, u = (t - e.t0) / e.dur, fi = u * n, i = Math.min(n - 1, Math.floor(fi));
+  return {s: lerpSample(sm[i], sm[i + 1], fi - i), e, u};
+}
+
+// =================================================================== 状态应用
+let explodeF = 0, explodeTarget = 0, sectionOn = false, labelsOn = true, camMode = "overview";
+let inkAmt = 0;
+let cur = null;
+function apply(t) {
+  const {s, e, u} = sampleAt(t); cur = {s, e, u, t};
+  const M = groupMats(s, RUN);
+  const ex = new THREE.Matrix4();
+  for (const r of partList) {
+    const m = r.meta;
+    ex.makeTranslation(m.explode[0]*explodeF, m.explode[1]*explodeF, m.explode[2]*explodeF);
+    r.holder.matrix.copy(ex).multiply(M[m.group]); r.holder.matrixWorldNeedsUpdate = true;
+  }
+  setPaper(paper, s.paper); setPaper(ink, s.paper);
+  paper.position.z = ink.position.z = 0;
+  paper.visible = ink.visible = explodeF < 0.02;
+  // 印迹：S6→S7 擦印过程中逐渐出现，之后保持；S0–S6 无
+  const idx = (k) => ORDER.indexOf(k);
+  if (e.kind === "seg" && e.key === "S6-S7") inkAmt = Math.min(1, Math.max(0, (u - 0.15) / 0.7));
+  else { const st = e.kind === "hold" ? e.key : SEGN[e.key][0]; inkAmt = idx(st) >= idx("S7") ? 1 : 0; }
+  inkMat.opacity = 0.85 * inkAmt;
+  baren.visible = !!s.baren && explodeF < 0.02;
+  if (s.baren) baren.position.set(s.baren[0], s.baren[1], 50.1 + s.baren[2]);
+  pMark.position.set(s.Px, 118, s.Pz);
+}
+
+// =================================================================== 剖切显示（限载单元）
+function setSection(on) {
+  sectionOn = on;
+  for (const r of partList) {
+    const g = r.meta.group, moving = g !== "ground" && g !== "stop";
+    const clip = on && moving;
+    r.mesh.material = clip ? cloneClipped(r.meta.mat) : MAT[r.meta.mat];
+    if (clip && !r.cap) { r.cap = new THREE.Mesh(r.mesh.geometry, SECTION_MAT); r.holder.add(r.cap); }
+    if (r.cap) { r.cap.visible = clip; }
+  }
+  SECTION_MAT.clippingPlanes = [clipPlane];
+}
+const clipCache = {};
+function cloneClipped(k){ if (!clipCache[k]) { clipCache[k] = MAT[k].clone(); clipCache[k].clippingPlanes = [clipPlane]; clipCache[k].clipShadows = true; } return clipCache[k]; }
+
+// =================================================================== 相机预设
+const CAMS = {
+  overview: {pos:[640, -330, 470], tgt:[200, 225, 55], fov:32},
+  side:     {pos:[195, -620, 70],  tgt:[195, 225, 58], fov:26},
+  unit:     {pos:[400, 20, 205],   tgt:[282, 205, 74], fov:30},
+  section:  {pos:[300, 560, 120],  tgt:[290, 225, 84], fov:24},
+};
+let camAnim = null;
+function goCam(name, instant=false) {
+  camMode = name; const c = CAMS[name];
+  document.querySelectorAll(".cam").forEach(b => b.classList.toggle("on", b.dataset.c === name));
+  const from = {pos:camera.position.clone(), tgt:controls.target.clone(), fov:camera.fov};
+  const to = {pos:new THREE.Vector3(...c.pos), tgt:new THREE.Vector3(...c.tgt), fov:c.fov};
+  if (instant) { camera.position.copy(to.pos); controls.target.copy(to.tgt); camera.fov = to.fov; camera.updateProjectionMatrix(); camAnim = null; return; }
+  camAnim = {from, to, t:0};
+}
+function stepCam(dt) {
+  if (!camAnim) return; camAnim.t = Math.min(1, camAnim.t + dt / 1.1); const k = camAnim.t*camAnim.t*(3-2*camAnim.t);
+  camera.position.lerpVectors(camAnim.from.pos, camAnim.to.pos, k); controls.target.lerpVectors(camAnim.from.tgt, camAnim.to.tgt, k);
+  camera.fov = camAnim.from.fov + (camAnim.to.fov - camAnim.from.fov) * k; camera.updateProjectionMatrix();
+  if (camAnim.t >= 1) camAnim = null;
+}
+
+// =================================================================== 后期：SSAO + 输出（色调映射/色彩空间），MSAA
+const rt = new THREE.WebGLRenderTarget(innerWidth, innerHeight, {type:THREE.HalfFloatType, samples:4});
+const composer = new EffectComposer(renderer, rt);
+composer.addPass(new RenderPass(scene, camera));
+const ssao = new SSAOPass(scene, camera, innerWidth, innerHeight);
+ssao.kernelRadius = 10; ssao.minDistance = 0.0006; ssao.maxDistance = 0.02;
+composer.addPass(ssao);
+composer.addPass(new OutputPass());
+let aoOn = true;
+
+// =================================================================== 叠加层：横幅、字幕、标签、公式、机构参数
+const ov = document.getElementById("ov"), og = ov.getContext("2d");
+const LABELS = [["base_plate","底板（胡桃木）"],["datum_platform","基准垫高台 Z=50"],["clamp_strip","夹纸压条 + M5 手拧螺钉"],
+  ["woodblock","木版 130×130×20（顶面 Z=50）"],["block_base","木版底座"],["knob_X","X 微调"],["knob_Y","Y 微调"],["knob_T","θ 微调"],
+  ["support_R","摆臂支座 + F688 法兰轴承"],["damper","旋转阻尼器"],["torsion_spring","扭簧（上位偏置）"],["arm_plate_L","摆臂侧板"],
+  ["arm_handle","摆臂把手"],["guide_rod_1","Ø6×60 光轴 + LM6UU"],["slide_body","钳口滑座 / 下钳唇"],["upper_lip","上钳唇（Ø3 铰销）"],
+  ["jaw_lever","钳口偏心手柄"],["tens_lever","张紧偏心手柄（e = 4）"],["barrel","限载筒体 Ø16×50"],["dial_nut","预紧调节螺母（刻度环）"],
+  ["stop_screw","上位可调限位螺钉"],["lower_post_1","下限位柱 + 磁吸"]];
+function resizeOv(){ ov.width = innerWidth * devicePixelRatio; ov.height = innerHeight * devicePixelRatio; ov.style.width = innerWidth+"px"; ov.style.height = innerHeight+"px"; }
+resizeOv();
+function wrapText(text, maxW) { const out = []; let line = ""; for (const ch of text) { if (og.measureText(line + ch).width > maxW) { out.push(line); line = ch; } else line += ch; } if (line) out.push(line); return out; }
+function rrect(x, y, w, h, r) { og.beginPath(); og.moveTo(x+r, y); og.arcTo(x+w, y, x+w, y+h, r); og.arcTo(x+w, y+h, x, y+h, r); og.arcTo(x, y+h, x, y, r); og.arcTo(x, y, x+w, y, r); og.closePath(); }
+function drawOverlay() {
+  const dpr = devicePixelRatio, W = innerWidth, Hh = innerHeight;
+  og.setTransform(dpr, 0, 0, dpr, 0, 0); og.clearRect(0, 0, W, Hh);
+  const F = '"PingFang SC","Microsoft YaHei","Noto Sans CJK SC","WenQuanYi Zen Hei",sans-serif';
+  // 顶部固定横幅
+  og.font = `600 ${Math.max(13, Math.min(17, W/90))}px ${F}`;
+  const bw = og.measureText(BANNER).width + 36;
+  og.fillStyle = "rgba(43,38,34,.86)"; rrect((W - bw)/2, 10, bw, 34, 8); og.fill();
+  og.fillStyle = "#f7f1e6"; og.textAlign = "center"; og.textBaseline = "middle"; og.fillText(BANNER, W/2, 27);
+  if (!cur) return;
+  // 标签
+  if (labelsOn && explodeF < 0.98 || labelsOn) {
+    og.font = `12px ${F}`; og.textAlign = "left"; og.textBaseline = "middle";
+    const placed = [];
+    for (const [nm, txt] of LABELS) {
+      const r = P_BY[nm]; if (!r) continue;
+      const c = new THREE.Vector3(...r.meta.center).applyMatrix4(r.holder.matrix).project(camera);
+      if (c.z > 1 || Math.abs(c.x) > 1.05 || Math.abs(c.y) > 1.05) continue;
+      const x = (c.x + 1)/2*W, y = (1 - c.y)/2*Hh;
+      const tw = og.measureText(txt).width + 12, right = x > W*0.5;
+      let lx = right ? x + 34 : x - 34 - tw, ly = y - 26;
+      for (let k = 0; k < 12 && placed.some(p => Math.abs(p[1]-ly) < 20 && Math.abs(p[0]-lx) < Math.max(p[2], tw)); k++) ly -= 20;
+      placed.push([lx, ly, tw]);
+      og.strokeStyle = "rgba(43,38,34,.65)"; og.lineWidth = 1; og.beginPath(); og.moveTo(x, y); og.lineTo(right ? lx : lx + tw, ly); og.stroke();
+      og.fillStyle = "#b8322a"; og.beginPath(); og.arc(x, y, 2.5, 0, 6.29); og.fill();
+      og.fillStyle = "rgba(255,253,249,.9)"; rrect(lx, ly - 10, tw, 20, 5); og.fill(); og.strokeStyle = "rgba(120,100,80,.35)"; og.stroke();
+      og.fillStyle = "#2b2622"; og.fillText(txt, lx + 6, ly + 0.5);
+    }
+  }
+  // 侧视：公式 + 圆弧轨迹说明
+  if (camMode === "side") {
+    const x0 = W - 470, y0 = 300;
+    og.fillStyle = "rgba(255,253,249,.92)"; rrect(x0, y0, 450, 92, 8); og.fill(); og.strokeStyle = "rgba(184,50,42,.5)"; og.stroke();
+    og.fillStyle = "#b8322a"; og.font = `600 20px ${F}`; og.textAlign = "left"; og.fillText("h ≥ qD² / (2F)", x0 + 16, y0 + 26);
+    og.fillStyle = "#2b2622"; og.font = `13px ${F}`;
+    og.fillText("理想小挠度膜模型，h 与 F 由实验确定", x0 + 16, y0 + 52);
+    og.fillText(`红线：钳口前缘圆弧轨迹（R ≈ 75.06，Z 50→62）；当前 Z = ${cur.s.Pz.toFixed(2)}`, x0 + 16, y0 + 74);
+  }
+  // 字幕
+  const subKey = cur.e.key, txt = SUB[subKey] || "";
+  og.font = `${Math.max(15, Math.min(20, W/80))}px ${F}`; og.textAlign = "center"; og.textBaseline = "middle";
+  const lines = wrapText(txt, Math.min(1100, W - 120)), lh = 28, bh = lines.length * lh + 22, by = Hh - bh - 18;
+  const mw = Math.max(...lines.map(l => og.measureText(l).width)) + 48;
+  og.fillStyle = "rgba(30,26,23,.80)"; rrect((W - mw)/2, by, mw, bh, 10); og.fill();
+  og.fillStyle = "#fbf6ec"; lines.forEach((l, i) => og.fillText(l, W/2, by + 11 + lh/2 + i*lh));
+  // 状态标记
+  const st = cur.e.kind === "hold" ? SNAME[cur.e.key] : `${SNAME[SEGN[cur.e.key][0]]} → ${SNAME[SEGN[cur.e.key][1]]}`;
+  og.font = `700 22px ${F}`; og.textAlign = "left"; og.fillStyle = "#b8322a"; og.fillText(st, 300, 70);
+  og.font = `13px ${F}`; og.fillStyle = "#6b6159"; og.fillText(`上位 h = ${RUN.h} mm`, 300, 94);
+}
+function updateInfo() {
+  if (!cur) return; const s = cur.s, phi = -2.2906 + s.delta;
+  const st = cur.e.kind === "hold" ? SNAME[cur.e.key] : SNAME[SEGN[cur.e.key][0]] + "→" + SNAME[SEGN[cur.e.key][1]];
+  document.getElementById("info").innerHTML = `<b>机构状态 ${st}</b>（kinematics.py 计算值）<table>
+  <tr><td>摆臂角 φ</td><td class=v>${phi.toFixed(2)}°</td></tr>
+  <tr><td>钳口接触点 X / Z</td><td class=v>${s.Px.toFixed(2)} / ${s.Pz.toFixed(2)}</td></tr>
+  <tr><td>滑座位移 d（u_c）</td><td class=v>${s.d.toFixed(3)} mm</td></tr>
+  <tr><td>输入位移 u_in</td><td class=v>${s.uin.toFixed(3)} mm</td></tr>
+  <tr><td>弹簧附加压缩 x</td><td class=v>${s.x.toFixed(3)} mm</td></tr>
+  <tr><td>弹簧力 F（占位参数）</td><td class=v>${s.F.toFixed(3)} N</td></tr>
+  <tr><td>张紧偏心角 θt</td><td class=v>${s.tht.toFixed(1)}°</td></tr>
+  <tr><td>钳口偏心角 θj / 张角 α</td><td class=v>${s.thj.toFixed(0)}° / ${s.alpha.toFixed(1)}°</td></tr>
+  </table><div style="margin-top:4px;color:#7a7068">u_in = u_c + x；F ≤ F_pre + k·s<br>s = 8，x_op ≥ 1，x_max = 10</div>`;
+}
+
+// =================================================================== 主循环与控件
+buildTimeline();
+let T = 0, playing = true, speed = 1, last = performance.now(), recording = null;
+const seek = document.getElementById("seek");
+function frame(now) {
+  const dt = Math.min(0.1, (now - last) / 1000); last = now;
+  if (playing) { T += dt * speed; if (T >= TOTAL) { if (recording) { stopRecording(); } T = recording ? TOTAL - 1e-3 : 0; } }
+  explodeF += (explodeTarget - explodeF) * Math.min(1, dt * 4); if (Math.abs(explodeTarget - explodeF) < 1e-3) explodeF = explodeTarget;
+  stepCam(dt); controls.update();
+  apply(T);
+  arcLine.visible = pMark.visible = camMode === "side";
+  seek.value = String(Math.round(T / TOTAL * 10000));
+  if (aoOn) composer.render(); else renderer.render(scene, camera);
+  drawOverlay(); updateInfo();
+  if (recording) compositeFrame();
+  requestAnimationFrame(frame);
+}
+function stateStart(k) { return TL.find(x => x.kind === "hold" && x.key === k).t0; }
+function curStateIndex() { let i = 0; ORDER.forEach((k, j) => { if (T >= stateStart(k) - 1e-6) i = j; }); return i; }
+function setPlaying(p) { playing = p; const b = document.getElementById("bPlay"); b.textContent = p ? "⏸ 暂停" : "▶ 播放"; b.classList.toggle("on", p); }
+document.getElementById("bPlay").onclick = () => setPlaying(!playing);
+document.getElementById("bPrev").onclick = () => { const i = curStateIndex(); const t0 = stateStart(ORDER[i]); T = (T - t0 > 0.3 || i === 0) ? t0 : stateStart(ORDER[i-1]); };
+document.getElementById("bNext").onclick = () => { const i = curStateIndex(); T = stateStart(ORDER[Math.min(ORDER.length - 1, i + 1)]); };
+seek.oninput = () => { T = seek.value / 10000 * TOTAL; };
+const sb = document.getElementById("stateBtns");
+ORDER.forEach(k => { const b = document.createElement("button"); b.className = "st"; b.textContent = SNAME[k]; b.onclick = () => { T = stateStart(k); }; sb.appendChild(b); });
+document.querySelectorAll(".spd").forEach(b => b.onclick = () => { speed = +b.dataset.v; document.querySelectorAll(".spd").forEach(x => x.classList.toggle("on", x === b)); });
+document.querySelectorAll(".hb").forEach(b => b.onclick = () => { const i = curStateIndex(), off = T - stateStart(ORDER[i]); H = b.dataset.h; buildTimeline(); T = stateStart(ORDER[i]) + Math.max(0, off);
+  document.querySelectorAll(".hb").forEach(x => x.classList.toggle("on", x === b)); });
+document.getElementById("bExplode").onclick = e => { explodeTarget = explodeTarget ? 0 : 1; e.target.classList.toggle("on", !!explodeTarget); };
+document.getElementById("bSection").onclick = e => { setSection(!sectionOn); e.target.classList.toggle("on", sectionOn); if (sectionOn) goCam("section"); };
+document.getElementById("bLabels").onclick = e => { labelsOn = !labelsOn; e.target.classList.toggle("on", labelsOn); };
+document.getElementById("bAO").onclick = e => { aoOn = !aoOn; e.target.classList.toggle("on", aoOn); };
+document.getElementById("bShadow").onclick = e => { key.castShadow = !key.castShadow; e.target.classList.toggle("on", key.castShadow); };
+document.querySelectorAll(".cam").forEach(b => b.onclick = () => goCam(b.dataset.c));
+document.getElementById("tog").onclick = () => document.getElementById("panel").classList.toggle("min");
+addEventListener("resize", () => { camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight);
+  composer.setSize(innerWidth, innerHeight); ssao.setSize(innerWidth, innerHeight); resizeOv(); });
+
+// =================================================================== 录制 webm（3D 画面 + 叠加层合成）
+const rec = document.createElement("canvas"), rg = rec.getContext("2d");
+function compositeFrame() { rg.drawImage(renderer.domElement, 0, 0, rec.width, rec.height); rg.drawImage(ov, 0, 0, rec.width, rec.height); }
+function startRecording() {
+  rec.width = renderer.domElement.width; rec.height = renderer.domElement.height;
+  const stream = rec.captureStream(30);
+  const mime = ["video/webm;codecs=vp9", "video/webm;codecs=vp8", "video/webm"].find(m => MediaRecorder.isTypeSupported(m));
+  const mr = new MediaRecorder(stream, {mimeType: mime, videoBitsPerSecond: 8e6}); const chunks = [];
+  mr.ondataavailable = e => e.data.size && chunks.push(e.data);
+  mr.onstop = () => { const blob = new Blob(chunks, {type:"video/webm"}); window.__lastRecording = blob;
+    const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = `印承千年_S0-S8_h${H}.webm`; a.click();
+    document.getElementById("recInfo").textContent = `已生成 ${(blob.size/1e6).toFixed(1)} MB`; window.__recDone = true; };
+  recording = mr; window.__recDone = false; T = 0; speed = 1; setPlaying(true); compositeFrame(); mr.start(500);
+  document.getElementById("bRec").classList.add("rec"); document.getElementById("recInfo").textContent = `录制中…（约 ${TOTAL.toFixed(0)} s，请保持页面在前台）`;
+}
+function stopRecording() { const mr = recording; recording = null; setPlaying(false); mr.stop(); document.getElementById("bRec").classList.remove("rec"); }
+document.getElementById("bRec").onclick = () => recording ? stopRecording() : startRecording();
+
+// =================================================================== 自检接口（无头浏览器调用）
+window.__demo = {
+  ready:false, ORDER, get total(){ return TOTAL; },
+  seekTo(t) { setPlaying(false); T = t; apply(T); },
+  show(k, u = 0) { setPlaying(false); if (ORDER.includes(k)) T = stateStart(k); else { const e = TL.find(x => x.key === k); T = e.t0 + u * e.dur; } apply(T); },
+  setH(h) { document.querySelector(`.hb[data-h="${h}"]`).click(); },
+  cam(n) { goCam(n, true); }, explode(v) { explodeTarget = explodeF = v; }, section(v) { if (v !== sectionOn) document.getElementById("bSection").click(); camAnim = null; if (v) goCam("section", true); },
+  labels(v) { labelsOn = v; }, ao(v) { aoOn = v; }, play() { setPlaying(true); }, startRecording, get recDone(){ return window.__recDone; },
+  frameNow() { controls.update(); apply(T); if (aoOn) composer.render(); else renderer.render(scene, camera); drawOverlay(); updateInfo(); },
+  // 与 Python 关键帧矩阵比对（行主序）
+  checkMatrices() { let worst = 0; for (const h of ["4","6","12"]) { const run = D.runs[h];
+      for (const k of ORDER) { const M = groupMats(run.keyframes[k], run), Py = run.matrices[k];
+        for (const g of Object.keys(Py)) { const e = M[g].elements; const row = [0,4,8,12,1,5,9,13,2,6,10,14,3,7,11,15].map(i => e[i]);
+          for (let i = 0; i < 16; i++) worst = Math.max(worst, Math.abs(row[i] - Py[g][i])); } } } return worst; },
+  state() { return cur && {key:cur.e.key, kind:cur.e.kind, Pz:cur.s.Pz, Px:cur.s.Px, d:cur.s.d, x:cur.s.x, end:cur.s.paper[cur.s.paper.length-1], sub:SUB[cur.e.key]}; },
+};
+window.__cam = camera; window.__ctl = controls;
+loadAll().then(() => {
+  document.getElementById("load").remove(); goCam("overview", true); T = 0; apply(0); window.__demo.ready = true;
+  requestAnimationFrame(t => { last = t; frame(t); });
+}).catch(err => { document.getElementById("load").textContent = "加载失败：" + err; console.error(err); });
+</script>
+</body>
+</html>
