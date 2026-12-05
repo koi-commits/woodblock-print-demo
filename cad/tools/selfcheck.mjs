@@ -36,7 +36,7 @@ async function open(w, h) {
 
 async function shot(page, file, opts = {}) {
   await page.evaluate(o => { const d = window.__demo; if (o.h) d.setH(o.h); d.cam(o.cam || "overview"); d.explode(o.explode || 0); d.section(!!o.section);
-    d.labels(o.labels !== false); d.ao(o.ao !== false); if (o.key) d.show(o.key, o.u || 0); if (o.camPos) { } d.frameNow(); d.frameNow(); }, opts);
+    d.labels(o.labels !== false); d.ao(o.ao !== false); d.ui(o.ui !== false); if (o.key) d.show(o.key, o.u || 0); if (o.camPos) { } d.frameNow(); d.frameNow(); }, opts);
   if (opts.custom) await page.evaluate(c => window.__setCam && window.__setCam(c), opts.custom);
   await page.evaluate(() => window.__demo.frameNow());
   await page.screenshot({ path: file });
@@ -87,13 +87,15 @@ async function renders() {
   await page.evaluate(() => { window.__setCam = c => { const d = window.__demo; d.cam("overview");
     const cam = window.__cam, ctl = window.__ctl; cam.position.set(...c.pos); ctl.target.set(...c.tgt); cam.fov = c.fov; cam.updateProjectionMatrix(); ctl.update(); }; });
   const R = (f) => path.join(OUT, f);
-  await shot(page, R("01_overview_3-4_S3.png"), { key: "S3", custom: { pos: [610, -300, 520], tgt: [195, 228, 50], fov: 30 }, labels: false });
-  await shot(page, R("01b_overview_3-4_S3_labels.png"), { key: "S3", custom: { pos: [610, -300, 520], tgt: [195, 228, 50], fov: 30 } });
-  await shot(page, R("02_pull_unit_closeup_S3.png"), { key: "S3", custom: { pos: [395, 40, 190], tgt: [283, 210, 76], fov: 30 }, labels: false });
-  await shot(page, R("03_limiter_section_S3.png"), { key: "S3", section: true, labels: false });
-  await shot(page, R("04_exploded.png"), { key: "S4", explode: 1, custom: { pos: [760, -420, 700], tgt: [200, 225, 110], fov: 34 }, labels: false });
+  const U = { ui: false, labels: false };
+  await shot(page, R("01_overview_3-4_S3.png"), { ...U, key: "S3", custom: { pos: [610, -300, 520], tgt: [195, 228, 50], fov: 30 } });
+  await shot(page, R("01b_overview_3-4_S3_labels.png"), { ...U, labels: true, key: "S3", custom: { pos: [610, -300, 520], tgt: [195, 228, 50], fov: 30 } });
+  await shot(page, R("02_pull_unit_closeup_S3.png"), { ...U, key: "S3", cam: "unit" });
+  await shot(page, R("03_limiter_section_S3.png"), { ...U, key: "S3", section: true });
+  await shot(page, R("04_exploded.png"), { ...U, key: "S4", explode: 1, custom: { pos: [760, -420, 700], tgt: [200, 225, 110], fov: 34 } });
   for (const k of ["S0", "S3", "S4", "S7"])
-    await shot(page, R(`05_side_${k}.png`), { key: k, cam: "side", labels: false });
+    await shot(page, R(`05_side_${k}.png`), { ...U, key: k, cam: "side" });
+  await page.evaluate(() => window.__demo.ui(true));
   say(`渲染完成；脚本错误 ${errs.length}`);
   await browser.close();
 }
@@ -113,17 +115,26 @@ async function record() {
 
 // 逐帧确定性渲染（每帧固定步长），再用 ffmpeg 编码为 webm —— 无 GPU 时也能得到流畅视频
 async function frames() {
-  const { browser, page } = await open(1280, 720);
   const dir = path.join(SC, "frames"); fs.rmSync(dir, { recursive: true, force: true }); fs.mkdirSync(dir, { recursive: true });
-  const total = await page.evaluate(() => { const d = window.__demo; d.cam("overview"); d.labels(true); d.ao(true); return d.total; });
-  const fps = 15, n = Math.ceil(total * fps);
-  for (let i = 0; i < n; i++) {
-    await page.evaluate(t => { window.__demo.seekTo(t); window.__demo.frameNow(); }, i / fps);
-    await page.screenshot({ path: path.join(dir, `f${String(i).padStart(5, "0")}.png`) });
-    if (i % 60 === 0) console.log(`frame ${i}/${n}`);
-  }
-  say(`逐帧渲染 ${n} 帧 @${fps} fps`);
-  await browser.close();
+  const fps = 15, W = 4;          // 4 个浏览器实例并行（软件渲染单线程），各渲染 i ≡ w (mod 4) 的帧
+  let n = 0;
+  await Promise.all([...Array(W).keys()].map(async w => {
+    const { browser, page } = await open(1280, 720);
+    const total = await page.evaluate(() => { const d = window.__demo; d.ui(false); d.cam("overview"); d.labels(false); d.ao(true); return d.total; });
+    n = Math.ceil(total * fps);
+    for (let i = w; i < n; i += W) {
+      await page.evaluate(t => { window.__demo.seekTo(t); window.__demo.frameNow(); }, i / fps);
+      await page.screenshot({ path: path.join(dir, `f${String(i).padStart(5, "0")}.png`) });
+      if (w === 0 && i % 60 === 0) console.log(`frame ${i}/${n}`);
+    }
+    await browser.close();
+  }));
+  say(`逐帧渲染 ${n} 帧 @${fps} fps（${W} 个浏览器并行）`);
+  const out = path.join(OUT, "demo_S0-S8_h6.webm");
+  const { execFileSync } = await import("child_process");
+  execFileSync("ffmpeg", ["-y", "-loglevel", "error", "-framerate", String(fps), "-i", path.join(dir, "f%05d.png"),
+    "-c:v", "libvpx-vp9", "-b:v", "2500k", "-pix_fmt", "yuv420p", "-row-mt", "1", out]);
+  say(`ffmpeg 编码完成：${out}`);
 }
 
 if (mode === "all" || mode === "check") await check();

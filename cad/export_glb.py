@@ -8,6 +8,8 @@
 """
 import base64, json, os
 import build123d as bd
+from OCP.BRepBuilderAPI import BRepBuilderAPI_Transform
+from OCP.TopLoc import TopLoc_Location
 import params as P
 import parts as PT
 from assembly import MAT_COLOR, HERE
@@ -18,6 +20,15 @@ KNURL = {"dial_nut", "knob_X", "knob_Y", "knob_T", "thumb_cap_1", "thumb_cap_2"}
 BIG = {"base_plate", "datum_platform", "block_base", "shim", "woodblock", "clamp_strip"}
 
 
+def baked(shape):
+    """把形状的 Location 烘焙进几何（复制变换）。build123d 0.13 的 glTF 导出对带 Location 的形状
+    会把 Z-up 平移量直接写进 Y-up 节点（平移未随根节点 −90° 旋转），导致零件错位；烘焙后 Location 为单位阵即可规避。"""
+    w = shape.wrapped
+    tr = w.Location().Transformation()
+    out = BRepBuilderAPI_Transform(w.Located(TopLoc_Location()), tr, True).Shape()
+    return bd.Compound(out) if isinstance(shape, bd.Compound) else bd.Solid(out)
+
+
 def main():
     parts = PT.build_parts()
     gd = os.path.join(HERE, "glb")
@@ -26,7 +37,7 @@ def main():
     os.makedirs(vd, exist_ok=True)
     manifest, blobs = [], {}
     for p in parts:
-        s = p.solid.moved(bd.Location())
+        s = baked(p.solid)
         s.color = bd.Color(*MAT_COLOR[p.mat])
         s.label = p.name
         kind = "big" if p.name in BIG else "coil" if p.name in COIL else "knurl" if p.name in KNURL else "default"

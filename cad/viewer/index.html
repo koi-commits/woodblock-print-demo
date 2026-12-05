@@ -26,7 +26,7 @@
   .st{min-width:34px}
   label{display:inline-flex;gap:4px;align-items:center;cursor:pointer;font-size:12px}
   input[type=range]{width:100%}
-  #info{position:fixed;right:12px;top:56px;width:236px;background:var(--panel);border:1px solid var(--line);border-radius:10px;
+  #info{position:fixed;right:12px;top:56px;width:262px;background:var(--panel);border:1px solid var(--line);border-radius:10px;
     padding:8px 10px;font-size:12px;line-height:1.55;box-shadow:0 6px 22px rgba(60,40,20,.12)}
   #info b{color:var(--accent)}
   #info table{width:100%;border-collapse:collapse}
@@ -203,7 +203,6 @@ const MAT = {
   paper: new THREE.MeshPhysicalMaterial({map:paperTex, color:0xffffff, roughness:0.88, sheen:0.4, sheenRoughness:0.8, sheenColor:new THREE.Color(0xfff6e6),
            transmission:0.18, thickness:0.1, side:THREE.DoubleSide, transparent:true, opacity:0.97}),
 };
-const SECTION_MAT = new THREE.MeshBasicMaterial({color:0xd9583f, side:THREE.BackSide});
 const clipPlane = new THREE.Plane(new THREE.Vector3(0, -1, 0), C.unit[0]);
 
 // =================================================================== 加载 GLB（内嵌 base64 副本，file:// 可用）
@@ -376,16 +375,23 @@ function apply(t) {
 }
 
 // =================================================================== 剖切显示（限载单元）
+// 剖面着色：限载单元相关零件用与 drawings/limiter_section.svg 相同的配色，其余零件用其材质色的浅色调
+const CAP_COLORS = {barrel:0x7f93a8, barrel_cap:0x6c7f94, limit_sleeve:0xc9a227, main_spring:0xc0392b, pull_rod:0x8e8e8e,
+  head_nut:0xa0a0a0, washer:0x5d8a6a, dial_nut:0xd35400, slide_body:0xd8c79a, yoke:0xb9a26e, tens_cam:0x7a7a7a, tens_lever:0xe07a6e};
+const CAP_BASE = {walnut:0x8a6a52, pear:0xd8bc9a, alu_dark:0xb7bac0, alu_champ:0xe3d6bd, steel:0xd5d8dc, petg:0xc9c2b8,
+  silicone:0xeceeef, cinnabar:0xe07a6e, rubber:0x55534f, magnet:0xc8cbcf};
 function setSection(on) {
   sectionOn = on;
   for (const r of partList) {
-    const g = r.meta.group, moving = g !== "ground" && g !== "stop";
-    const clip = on && moving;
-    r.mesh.material = clip ? cloneClipped(r.meta.mat) : MAT[r.meta.mat];
-    if (clip && !r.cap) { r.cap = new THREE.Mesh(r.mesh.geometry, SECTION_MAT); r.holder.add(r.cap); }
-    if (r.cap) { r.cap.visible = clip; }
+    // 全部零件在 Y = 225（限载单元轴线所在平面）处剖开，近侧半体去掉，便于从 +Y 方向直视剖面
+    r.mesh.material = on ? cloneClipped(r.meta.mat) : MAT[r.meta.mat];
+    if (on && !r.cap) {
+      const col = CAP_COLORS[r.meta.name] ?? CAP_BASE[r.meta.mat] ?? 0xcccccc;
+      r.cap = new THREE.Mesh(r.mesh.geometry, new THREE.MeshBasicMaterial({color:col, side:THREE.BackSide, clippingPlanes:[clipPlane]}));
+      r.holder.add(r.cap);
+    }
+    if (r.cap) r.cap.visible = on;
   }
-  SECTION_MAT.clippingPlanes = [clipPlane];
 }
 const clipCache = {};
 function cloneClipped(k){ if (!clipCache[k]) { clipCache[k] = MAT[k].clone(); clipCache[k].clippingPlanes = [clipPlane]; clipCache[k].clipShadows = true; } return clipCache[k]; }
@@ -393,9 +399,9 @@ function cloneClipped(k){ if (!clipCache[k]) { clipCache[k] = MAT[k].clone(); cl
 // =================================================================== 相机预设
 const CAMS = {
   overview: {pos:[640, -330, 470], tgt:[200, 225, 55], fov:32},
-  side:     {pos:[195, -620, 70],  tgt:[195, 225, 58], fov:26},
-  unit:     {pos:[400, 20, 205],   tgt:[282, 205, 74], fov:30},
-  section:  {pos:[300, 560, 120],  tgt:[290, 225, 84], fov:24},
+  side:     {pos:[200, -980, 62],  tgt:[200, 225, 58], fov:11.5},
+  unit:     {pos:[440, 310, 255],  tgt:[290, 225, 82], fov:33},
+  section:  {pos:[318, 520, 150],  tgt:[296, 225, 86], fov:20},
 };
 let camAnim = null;
 function goCam(name, instant=false) {
@@ -466,7 +472,35 @@ function drawOverlay() {
   }
   // 侧视：公式 + 圆弧轨迹说明
   if (camMode === "side") {
-    const x0 = W - 470, y0 = 300;
+    // 钳口前缘真实圆弧轨迹（投影到屏幕，虚线）+ 当前接触点
+    const pr = (x, z) => { const v = new THREE.Vector3(x, 145, z).project(camera); return [(v.x + 1)/2*W, (1 - v.y)/2*Hh]; };
+    og.save(); og.strokeStyle = "rgba(184,50,42,.95)"; og.lineWidth = 2.5; og.setLineDash([7, 4]); og.beginPath();
+    C.arc.forEach(([x, z], i) => { const [sx, sy] = pr(x, z); i ? og.lineTo(sx, sy) : og.moveTo(sx, sy); }); og.stroke(); og.restore();
+    const [px, py] = pr(cur.s.Px, cur.s.Pz);
+    og.fillStyle = "#b8322a"; og.beginPath(); og.arc(px, py, 4.5, 0, 6.29); og.fill();
+    og.strokeStyle = "#fff"; og.lineWidth = 1.5; og.stroke();
+    const [ax, ay] = pr(C.arc[C.arc.length - 1][0], C.arc[C.arc.length - 1][1]);
+    og.font = `12px ${F}`; og.fillStyle = "#b8322a"; og.textAlign = "left"; og.fillText("Z 62", ax + 8, ay - 4);
+    const [bx, by] = pr(C.arc[0][0], C.arc[0][1]); og.fillText("Z 50", bx + 8, by + 12);
+    // 放大插图：钳口前缘圆弧轨迹（X 方向放大 20×），标出 Z62 / Z53 / Z50 与当前接触点
+    { const bw2 = 262, bh2 = 250, bx0 = 24, by0 = Hh - bh2 - 130, sx = 20 * 9, sz = 13;   // px/mm
+      const cx = bx0 + 70, xr = 245.0, zb = by0 + bh2 - 52;
+      const m = (x, z) => [cx + (x - xr) * sx, zb - (z - 50) * sz];
+      og.fillStyle = "rgba(255,253,249,.93)"; rrect(bx0, by0, bw2, bh2, 8); og.fill(); og.strokeStyle = "rgba(184,50,42,.5)"; og.lineWidth = 1; og.stroke();
+      og.fillStyle = "#2b2622"; og.font = `600 13px ${F}`; og.textAlign = "left"; og.fillText("钳口前缘圆弧轨迹（X 放大 20×）", bx0 + 12, by0 + 20);
+      og.strokeStyle = "rgba(0,0,0,.18)"; og.beginPath(); og.moveTo(cx, by0 + 32); og.lineTo(cx, zb + 8); og.stroke();
+      og.strokeStyle = "#b8322a"; og.lineWidth = 2.2; og.beginPath();
+      C.arc.forEach(([x, z], i) => { const [a, b] = m(x, z); i ? og.lineTo(a, b) : og.moveTo(a, b); }); og.stroke();
+      og.font = `11px ${F}`; og.fillStyle = "#2b2622";
+      for (const [x, z, t] of [[245.4815, 62, "Z62  X+0.482"], [244.9400, 53, "Z53  X−0.060"], [245.0, 50, "Z50  X 0"]]) {
+        const [a, b] = m(x, z); og.beginPath(); og.arc(a, b, 2.5, 0, 6.29); og.fill(); og.fillText(t, a + 8, b + 4); }
+      const [qa, qb] = m(cur.s.Px - (cur.s.d || 0) * Math.cos((cur.s.delta - 2.2906) * DEG), cur.s.Pz);
+      og.fillStyle = "#b8322a"; og.beginPath(); og.arc(qa, qb, 5, 0, 6.29); og.fill(); og.strokeStyle = "#fff"; og.lineWidth = 1.5; og.stroke();
+      og.fillStyle = "#6b6159"; og.font = `11px ${F}`;
+      og.fillText("62→50 净移 0.482；62→53 先朝基准边 0.542，", bx0 + 10, by0 + bh2 - 26);
+      og.fillText("再反向 0.060（滑座名义位置，单位 mm）", bx0 + 10, by0 + bh2 - 10); }
+    const ib = document.getElementById("info").getBoundingClientRect();
+    const x0 = W - 470, y0 = Math.max(120, (ib.height > 0 ? ib.bottom : 50) + 14);
     og.fillStyle = "rgba(255,253,249,.92)"; rrect(x0, y0, 450, 92, 8); og.fill(); og.strokeStyle = "rgba(184,50,42,.5)"; og.stroke();
     og.fillStyle = "#b8322a"; og.font = `600 20px ${F}`; og.textAlign = "left"; og.fillText("h ≥ qD² / (2F)", x0 + 16, y0 + 26);
     og.fillStyle = "#2b2622"; og.font = `13px ${F}`;
@@ -505,7 +539,7 @@ buildTimeline();
 let T = 0, playing = true, speed = 1, last = performance.now(), recording = null;
 const seek = document.getElementById("seek");
 function frame(now) {
-  const dt = Math.min(0.1, (now - last) / 1000); last = now;
+  const dt = Math.min(recording ? 1.0 : 0.1, (now - last) / 1000); last = now;   // 录制时按真实时间推进（慢机器帧少但不慢放）
   if (playing) { T += dt * speed; if (T >= TOTAL) { if (recording) { stopRecording(); } T = recording ? TOTAL - 1e-3 : 0; } }
   explodeF += (explodeTarget - explodeF) * Math.min(1, dt * 4); if (Math.abs(explodeTarget - explodeF) < 1e-3) explodeF = explodeTarget;
   stepCam(dt); controls.update();
@@ -542,16 +576,33 @@ addEventListener("resize", () => { camera.aspect = innerWidth / innerHeight; cam
 // =================================================================== 录制 webm（3D 画面 + 叠加层合成）
 const rec = document.createElement("canvas"), rg = rec.getContext("2d");
 function compositeFrame() { rg.drawImage(renderer.domElement, 0, 0, rec.width, rec.height); rg.drawImage(ov, 0, 0, rec.width, rec.height); }
+// MediaRecorder 生成的 WebM 没有 Duration：在 Segment/Info 中补写（EBML，TimecodeScale 默认 1 ms），使播放器显示总时长、可拖动
+function webmWithDuration(u8, ms) {
+  const find = (id, from) => { outer: for (let i = from; i < u8.length - id.length; i++) { for (let k = 0; k < id.length; k++) if (u8[i+k] !== id[k]) continue outer; return i; } return -1; };
+  const vint = p => { const b = u8[p]; let len = 1, m = 0x80; while (!(b & m) && len < 8) { m >>= 1; len++; } let v = b & (m - 1); for (let k = 1; k < len; k++) v = v * 256 + u8[p+k]; return {len, v}; };
+  const info = find([0x15,0x49,0xA9,0x66], 0); if (info < 0) return u8;
+  const sz = vint(info + 4), c0 = info + 4 + sz.len, c1 = c0 + sz.v;
+  const dpos = find([0x44,0x89], c0);
+  if (dpos > 0 && dpos < c1) { const ds = vint(dpos + 2), dv = new DataView(u8.buffer, u8.byteOffset + dpos + 2 + ds.len, ds.v);
+    ds.v === 8 ? dv.setFloat64(0, ms) : dv.setFloat32(0, ms); return u8; }
+  const el = new Uint8Array(11); el.set([0x44, 0x89, 0x88]); new DataView(el.buffer).setFloat64(3, ms);
+  const ns = sz.v + 11, szb = new Uint8Array(8); szb[0] = 0x01; for (let k = 7, v = ns; k >= 1; k--, v = Math.floor(v / 256)) szb[k] = v & 255;
+  const out = new Uint8Array(u8.length + 11 + 8 - sz.len);
+  out.set(u8.subarray(0, info + 4), 0); out.set(szb, info + 4); out.set(el, info + 12); out.set(u8.subarray(c0), info + 23);
+  return out;   // Segment 大小在 Chrome 输出中为“未知”，无需改写
+}
+let recT0 = 0;
 function startRecording() {
   rec.width = renderer.domElement.width; rec.height = renderer.domElement.height;
   const stream = rec.captureStream(30);
   const mime = ["video/webm;codecs=vp9", "video/webm;codecs=vp8", "video/webm"].find(m => MediaRecorder.isTypeSupported(m));
   const mr = new MediaRecorder(stream, {mimeType: mime, videoBitsPerSecond: 8e6}); const chunks = [];
   mr.ondataavailable = e => e.data.size && chunks.push(e.data);
-  mr.onstop = () => { const blob = new Blob(chunks, {type:"video/webm"}); window.__lastRecording = blob;
+  mr.onstop = async () => { const raw = new Uint8Array(await new Blob(chunks).arrayBuffer());
+    const blob = new Blob([webmWithDuration(raw, performance.now() - recT0)], {type:"video/webm"}); window.__lastRecording = blob;
     const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = `印承千年_S0-S8_h${H}.webm`; a.click();
     document.getElementById("recInfo").textContent = `已生成 ${(blob.size/1e6).toFixed(1)} MB`; window.__recDone = true; };
-  recording = mr; window.__recDone = false; T = 0; speed = 1; setPlaying(true); compositeFrame(); mr.start(500);
+  recording = mr; window.__recDone = false; T = 0; speed = 1; setPlaying(true); compositeFrame(); mr.start(500); recT0 = performance.now();
   document.getElementById("bRec").classList.add("rec"); document.getElementById("recInfo").textContent = `录制中…（约 ${TOTAL.toFixed(0)} s，请保持页面在前台）`;
 }
 function stopRecording() { const mr = recording; recording = null; setPlaying(false); mr.stop(); document.getElementById("bRec").classList.remove("rec"); }
@@ -564,7 +615,7 @@ window.__demo = {
   show(k, u = 0) { setPlaying(false); if (ORDER.includes(k)) T = stateStart(k); else { const e = TL.find(x => x.key === k); T = e.t0 + u * e.dur; } apply(T); },
   setH(h) { document.querySelector(`.hb[data-h="${h}"]`).click(); },
   cam(n) { goCam(n, true); }, explode(v) { explodeTarget = explodeF = v; }, section(v) { if (v !== sectionOn) document.getElementById("bSection").click(); camAnim = null; if (v) goCam("section", true); },
-  labels(v) { labelsOn = v; }, ao(v) { aoOn = v; }, play() { setPlaying(true); }, startRecording, get recDone(){ return window.__recDone; },
+  labels(v) { labelsOn = v; }, ui(v) { for (const id of ["panel", "info"]) document.getElementById(id).style.display = v ? "" : "none"; }, ao(v) { aoOn = v; }, play() { setPlaying(true); }, startRecording, get recDone(){ return window.__recDone; },
   frameNow() { controls.update(); apply(T); if (aoOn) composer.render(); else renderer.render(scene, camera); drawOverlay(); updateInfo(); },
   // 与 Python 关键帧矩阵比对（行主序）
   checkMatrices() { let worst = 0; for (const h of ["4","6","12"]) { const run = D.runs[h];
